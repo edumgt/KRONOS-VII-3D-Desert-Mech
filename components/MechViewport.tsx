@@ -1,45 +1,36 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import Image from 'next/image';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
-  AtmospherePreset,
   CameraMode,
-  DEFAULT_DRONE_CONFIG,
+  DEFAULT_CLINICAL_CAMERA,
+  LightingPreset,
   advanceOrbitAngle,
   computeCameraPose,
   normalizeAzimuthDeg,
 } from '@/lib/scene/cameraRig';
-import { groundHeightAt } from '@/lib/scene/desertTerrain';
 import {
-  MechInputState,
+  AnatomyInputState,
   createEmptyInput,
-  createInitialMechState,
-  stepMechKinematics,
+  createInitialHumanState,
+  stepHumanKinematics,
 } from '@/lib/scene/mechController';
-import { createSceneMaterialLibrary } from '@/lib/scene/proceduralMaterials';
-import { MechStyleId } from '@/lib/scene/mechStyles';
-import { buildAlienMech } from '@/lib/scene/buildAlienMech';
-import { buildCompanionSquadron } from '@/lib/scene/buildCompanionSquadron';
-import { buildCockpitRig } from '@/lib/scene/buildCockpitRig';
-import { buildDesertCanyon } from '@/lib/scene/buildDesertCanyon';
+import { createMedicalMaterialLibrary } from '@/lib/scene/proceduralMaterials';
+import { AnatomyLayerId } from '@/lib/scene/mechStyles';
+import { buildMedicalHuman } from '@/lib/scene/buildMedicalHuman';
+import { buildMedicalStudio, studioFloorHeightAt } from '@/lib/scene/buildMedicalStudio';
 
-export type MechActionKey = keyof MechInputState;
+export type AnatomyActionKey = keyof AnatomyInputState;
 
-export interface TelemetrySnapshot {
+export interface ClinicalTelemetrySnapshot {
   azimuthDeg: number;
-  altitudeM: number;
   distanceM: number;
-  mechX: number;
-  mechY: number;
-  mechZ: number;
+  posX: number;
+  posY: number;
+  posZ: number;
   speedMs: number;
   grounded: boolean;
   activeAction: string;
@@ -49,28 +40,20 @@ interface MechViewportProps {
   isPlaying: boolean;
   speed: number;
   cameraMode: CameraMode;
-  atmosphere: AtmospherePreset;
-  mechStyle: MechStyleId;
+  lighting: LightingPreset;
+  anatomyLayer: AnatomyLayerId;
   resetTrigger: number;
-  virtualInputRef: React.MutableRefObject<MechInputState>;
+  virtualInputRef: React.MutableRefObject<AnatomyInputState>;
   onUserDragStart: () => void;
-  onTelemetryUpdate: (snapshot: TelemetrySnapshot) => void;
+  onTelemetryUpdate: (snapshot: ClinicalTelemetrySnapshot) => void;
 }
 
-// Reusable scratch vectors allocated once at module scope (zero GC in render loop)
+// Reusable scratch vectors allocated once at module scope
 const _targetVec = new THREE.Vector3();
 const _desiredPos = new THREE.Vector3();
 const _mergedInput = createEmptyInput();
-const _sandMechCtx = {
-  mechX: 0,
-  mechY: 0,
-  mechZ: 0,
-  moveSpeed: 0,
-  grounded: true,
-};
-const _heroAnchor = { x: 0, z: 0 };
 
-function mapCodeToAction(code: string): MechActionKey | null {
+function mapCodeToAction(code: string): AnatomyActionKey | null {
   switch (code) {
     case 'KeyW':
     case 'ArrowUp':
@@ -97,27 +80,31 @@ function mapCodeToAction(code: string): MechActionKey | null {
     case 'KeyE':
       return 'raiseRightArm';
     case 'KeyZ':
-      return 'punchLeft';
+      return 'reachLeftArm';
     case 'KeyC':
-      return 'punchRight';
+      return 'reachRightArm';
     case 'Digit1':
-      return 'kickLeft';
+      return 'flexLeftLeg';
     case 'Digit2':
-      return 'kickRight';
+      return 'flexRightLeg';
     default:
       return null;
   }
 }
 
-function describeActiveAction(input: MechInputState, grounded: boolean, moveSpeed: number): string {
-  if (!grounded) return 'JUMP BOOST';
-  if (input.punchLeft || input.punchRight) return 'ARM STRIKE';
-  if (input.kickLeft || input.kickRight) return 'LEG KICK';
-  if (input.raiseLeftArm || input.raiseRightArm) return 'ARM LIFT';
-  if (input.crouch) return 'CROUCH';
-  if (Math.abs(moveSpeed) > 1.2) return input.sprint ? 'SPRINT' : 'WALKING';
-  if (input.turnLeft || input.turnRight) return 'TURNING';
-  return 'STANDBY';
+function describeActiveAction(
+  input: AnatomyInputState,
+  grounded: boolean,
+  moveSpeed: number,
+): string {
+  if (!grounded) return '수직 도약';
+  if (input.flexLeftLeg || input.flexRightLeg) return '고관절·슬관절 굴곡';
+  if (input.reachLeftArm || input.reachRightArm) return '상지 전방 뻗기';
+  if (input.raiseLeftArm || input.raiseRightArm) return '견관절 외전·거상';
+  if (input.crouch) return '스쿼트 자세';
+  if (Math.abs(moveSpeed) > 1.2) return input.sprint ? '속보 보행' : '표준 보행';
+  if (input.turnLeft || input.turnRight) return '체간 회전';
+  return '해부학적 자세';
 }
 
 function detectSoftwareWebGL(): boolean {
@@ -140,8 +127,8 @@ export default function MechViewport({
   isPlaying,
   speed,
   cameraMode,
-  atmosphere,
-  mechStyle,
+  lighting,
+  anatomyLayer,
   resetTrigger,
   virtualInputRef,
   onUserDragStart,
@@ -150,13 +137,12 @@ export default function MechViewport({
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
 
-  // Store reactive React props in refs so WebGLRenderer mounts once and never resets
   const propsRef = useRef({
     isPlaying,
     speed,
     cameraMode,
-    atmosphere,
-    mechStyle,
+    lighting,
+    anatomyLayer,
     onUserDragStart,
     onTelemetryUpdate,
   });
@@ -165,28 +151,27 @@ export default function MechViewport({
       isPlaying,
       speed,
       cameraMode,
-      atmosphere,
-      mechStyle,
+      lighting,
+      anatomyLayer,
       onUserDragStart,
       onTelemetryUpdate,
     };
-  }, [isPlaying, speed, cameraMode, atmosphere, mechStyle, onUserDragStart, onTelemetryUpdate]);
+  }, [isPlaying, speed, cameraMode, lighting, anatomyLayer, onUserDragStart, onTelemetryUpdate]);
 
-  // Expose imperative handles for atmosphere, style updates & orbit/mech reset
   const sceneHooksRef = useRef<{
-    applyAtmosphere?: (preset: AtmospherePreset) => void;
-    applyMechStyle?: (styleId: MechStyleId) => void;
+    applyLighting?: (preset: LightingPreset) => void;
+    applyLayer?: (layerId: AnatomyLayerId) => void;
     resetOrbit?: () => void;
     notifyModeChange?: (mode: CameraMode) => void;
   }>({});
 
   useEffect(() => {
-    sceneHooksRef.current.applyAtmosphere?.(atmosphere);
-  }, [atmosphere]);
+    sceneHooksRef.current.applyLighting?.(lighting);
+  }, [lighting]);
 
   useEffect(() => {
-    sceneHooksRef.current.applyMechStyle?.(mechStyle);
-  }, [mechStyle]);
+    sceneHooksRef.current.applyLayer?.(anatomyLayer);
+  }, [anatomyLayer]);
 
   useEffect(() => {
     sceneHooksRef.current.notifyModeChange?.(cameraMode);
@@ -203,10 +188,6 @@ export default function MechViewport({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareWebGL();
-    const forceBloom =
-      typeof window !== 'undefined' &&
-      new URLSearchParams(window.location.search).get('bloom') === '1';
-
     const getSafeSize = () => {
       const rawW =
         container.clientWidth || window.innerWidth || document.documentElement.clientWidth;
@@ -237,7 +218,7 @@ export default function MechViewport({
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.04;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
@@ -247,7 +228,7 @@ export default function MechViewport({
     canvas.style.display = 'block';
     canvas.style.width = '100%';
     canvas.style.height = '100%';
-    canvas.setAttribute('data-testid', 'mech-webgl-canvas');
+    canvas.setAttribute('data-testid', 'anatomy-webgl-canvas');
     container.appendChild(canvas);
 
     const onContextLost = (e: Event) => {
@@ -260,17 +241,16 @@ export default function MechViewport({
     canvas.addEventListener('webglcontextlost', onContextLost);
     canvas.addEventListener('webglcontextrestored', onContextRestored);
 
-    // Scene & Camera (near=0.25 so 3D cockpit canopy & joysticks never clip)
+    // Scene & Natural Anatomical Camera
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(
-      DEFAULT_DRONE_CONFIG.fovDeg,
+      DEFAULT_CLINICAL_CAMERA.fovDeg,
       width / height,
-      0.25,
-      700,
+      0.2,
+      260,
     );
     scene.add(camera);
 
-    // Studio IBL reflection environment for weathered bronze/steel armor (guarded)
     let envTarget: THREE.WebGLRenderTarget | null = null;
     try {
       const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -283,48 +263,42 @@ export default function MechViewport({
       envTarget = null;
     }
 
-    // Three-Point Cinematic Canyon Lighting Rig (1 shadow caster)
-    const keyLight = new THREE.DirectionalLight(0xffe7bc, 3.35);
-    keyLight.position.set(82, 66, -56);
+    // Calibrated Three-Point Medical Studio Lighting (1 shadow-casting key light)
+    const keyLight = new THREE.DirectionalLight(0xfff6ec, 2.75);
+    keyLight.position.set(20, 26, 22);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(2048, 2048);
-    keyLight.shadow.camera.near = 10;
-    keyLight.shadow.camera.far = 260;
-    const d = 82;
+    keyLight.shadow.camera.near = 4;
+    keyLight.shadow.camera.far = 75;
+    const d = 14;
     keyLight.shadow.camera.left = -d;
     keyLight.shadow.camera.right = d;
     keyLight.shadow.camera.top = d;
     keyLight.shadow.camera.bottom = -d;
-    keyLight.shadow.bias = -0.0005;
-    keyLight.shadow.normalBias = 0.04;
+    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.normalBias = 0.015;
     scene.add(keyLight);
 
-    const hemiLight = new THREE.HemisphereLight(0x6b87a6, 0x9c6236, 0.95);
+    const hemiLight = new THREE.HemisphereLight(0xdce8f5, 0x334155, 1.12);
     scene.add(hemiLight);
 
-    const rimLight = new THREE.DirectionalLight(0x7cc8e8, 1.25);
-    rimLight.position.set(-72, 44, 52);
+    const rimLight = new THREE.DirectionalLight(0xbbe0f7, 1.25);
+    rimLight.position.set(-22, 16, -20);
     scene.add(rimLight);
 
-    // Build Procedural Materials, 64m Alien Mech, 3D Cockpit Interior, and Desert Canyon
-    const mats = createSceneMaterialLibrary(renderer, isSoftwareGl);
-    mats.applyMechStyle(propsRef.current.mechStyle);
-    const mech = buildAlienMech(mats);
-    scene.add(mech.group);
+    // Build Pure Medical Materials, Layered Human Body & Clinical Examination Studio
+    const mats = createMedicalMaterialLibrary(renderer, isSoftwareGl);
+    const human = buildMedicalHuman(mats);
+    human.setLayer(propsRef.current.anatomyLayer);
+    scene.add(human.group);
 
-    const squadron = buildCompanionSquadron(mats);
-    scene.add(squadron.group);
+    const studio = buildMedicalStudio(mats);
+    scene.add(studio.group);
+    studio.setLighting(propsRef.current.lighting, scene, keyLight, hemiLight, rimLight);
 
-    const cockpitRig = buildCockpitRig(mats, renderer.capabilities.getMaxAnisotropy());
-    camera.add(cockpitRig.group);
-
-    const canyon = buildDesertCanyon(mats, renderer.getPixelRatio());
-    scene.add(canyon.group);
-    canyon.setAtmosphere(propsRef.current.atmosphere, scene, keyLight, hemiLight, rimLight);
-
-    // Mech simulation & keyboard state
-    const simState = createInitialMechState();
-    simState.y = groundHeightAt(simState.x, simState.z);
+    // Kinematics & Keyboard Listeners
+    const simState = createInitialHumanState();
+    simState.y = studioFloorHeightAt();
     const keyboardInput = createEmptyInput();
     let queuedJump = false;
 
@@ -348,7 +322,7 @@ export default function MechViewport({
       }
     };
     const onWindowBlur = () => {
-      (Object.keys(keyboardInput) as MechActionKey[]).forEach((k) => {
+      (Object.keys(keyboardInput) as AnatomyActionKey[]).forEach((k) => {
         keyboardInput[k] = false;
       });
       queuedJump = false;
@@ -357,23 +331,22 @@ export default function MechViewport({
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onWindowBlur);
 
-    // OrbitControls for seamless Free Explore inspection
+    // Clinical OrbitControls (close detail zoom down to 6u = 60cm)
     const controls = new OrbitControls(camera, canvas);
     controls.enableDamping = !isSoftwareGl;
-    controls.dampingFactor = 0.07;
-    controls.minDistance = 26;
-    controls.maxDistance = 175;
-    controls.maxPolarAngle = Math.PI * 0.49;
-    controls.minPolarAngle = 0.12;
-    controls.target.set(0, DEFAULT_DRONE_CONFIG.targetY, 0);
+    controls.dampingFactor = 0.08;
+    controls.minDistance = 6.0;
+    controls.maxDistance = 56.0;
+    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.minPolarAngle = 0.08;
+    controls.target.set(0, DEFAULT_CLINICAL_CAMERA.targetY, 0);
 
-    // Start facing front-three-quarter matching reference composition, then smoothly orbiting 360°
-    let orbitAngle = 0.14;
+    let orbitAngle = 0.22;
     const initialPose = computeCameraPose(
       propsRef.current.cameraMode,
       orbitAngle,
-      groundHeightAt,
-      DEFAULT_DRONE_CONFIG,
+      studioFloorHeightAt,
+      DEFAULT_CLINICAL_CAMERA,
       simState,
     );
     camera.position.set(initialPose.x, initialPose.y, initialPose.z);
@@ -385,7 +358,7 @@ export default function MechViewport({
 
     const handleControlStart = () => {
       lastUserDragging = true;
-      if (propsRef.current.cameraMode !== 'free' && propsRef.current.cameraMode !== 'cockpit') {
+      if (propsRef.current.cameraMode !== 'free') {
         propsRef.current.onUserDragStart();
       }
     };
@@ -395,11 +368,11 @@ export default function MechViewport({
     controls.addEventListener('start', handleControlStart);
     controls.addEventListener('end', handleControlEnd);
 
-    sceneHooksRef.current.applyAtmosphere = (preset: AtmospherePreset) => {
-      canyon.setAtmosphere(preset, scene, keyLight, hemiLight, rimLight);
+    sceneHooksRef.current.applyLighting = (preset: LightingPreset) => {
+      studio.setLighting(preset, scene, keyLight, hemiLight, rimLight);
     };
-    sceneHooksRef.current.applyMechStyle = (styleId: MechStyleId) => {
-      mats.applyMechStyle(styleId);
+    sceneHooksRef.current.applyLayer = (layerId: AnatomyLayerId) => {
+      human.setLayer(layerId);
     };
     sceneHooksRef.current.notifyModeChange = (mode: CameraMode) => {
       if (mode !== 'free') {
@@ -407,37 +380,12 @@ export default function MechViewport({
       }
     };
     sceneHooksRef.current.resetOrbit = () => {
-      orbitAngle = 0.14;
-      Object.assign(simState, createInitialMechState());
-      simState.y = groundHeightAt(simState.x, simState.z);
-      squadron.reset();
+      orbitAngle = 0.22;
+      Object.assign(simState, createInitialHumanState());
+      simState.y = studioFloorHeightAt();
       transitionAlpha = 0;
     };
 
-    // Post-processing Bloom on GPU when HalfFloat FBOs are supported (clean fallback on error)
-    let composer: EffectComposer | null = null;
-    const supportsFloatRt =
-      renderer.extensions.has('EXT_color_buffer_float') ||
-      renderer.extensions.has('EXT_color_buffer_half_float');
-    if ((!isSoftwareGl || forceBloom) && supportsFloatRt) {
-      try {
-        composer = new EffectComposer(renderer);
-        composer.addPass(new RenderPass(scene, camera));
-        const bloomPass = new UnrealBloomPass(
-          new THREE.Vector2(width, height),
-          0.38,
-          0.52,
-          0.88,
-        );
-        composer.addPass(bloomPass);
-        composer.addPass(new OutputPass());
-      } catch {
-        composer?.dispose();
-        composer = null;
-      }
-    }
-
-    // Resize handling via both window resize and container ResizeObserver
     let disposed = false;
     const handleResize = () => {
       if (!container || disposed) return;
@@ -449,17 +397,12 @@ export default function MechViewport({
       const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
       renderer.setPixelRatio(dpr);
       renderer.setSize(w, h);
-      if (composer) {
-        composer.setPixelRatio(dpr);
-        composer.setSize(w, h);
-      }
     };
     window.addEventListener('resize', handleResize);
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null;
     resizeObserver?.observe(container);
 
-    // Animation loop with software-WebGL afterDraw pacing
     const startTimeMs = performance.now();
     let lastTimeMs = startTimeMs;
     let frameId = 0;
@@ -497,9 +440,8 @@ export default function MechViewport({
       const elapsed = (nowMs - startTimeMs) / 1000;
       const { isPlaying: playing, speed: spd, cameraMode: mode } = propsRef.current;
 
-      // Merge keyboard + on-screen cockpit button inputs without allocations
       const vInput = virtualInputRef.current;
-      (Object.keys(_mergedInput) as MechActionKey[]).forEach((k) => {
+      (Object.keys(_mergedInput) as AnatomyActionKey[]).forEach((k) => {
         _mergedInput[k] = keyboardInput[k] || vInput[k];
       });
       if (queuedJump) {
@@ -507,51 +449,28 @@ export default function MechViewport({
         queuedJump = false;
       }
 
-      // Step mech walking, jumping, and arm/leg articulation
-      stepMechKinematics(simState, _mergedInput, delta, groundHeightAt);
-      const terrainUnderMech = groundHeightAt(simState.x, simState.z);
-      mech.applyPose(simState, elapsed, terrainUnderMech);
-      _heroAnchor.x = simState.x;
-      _heroAnchor.z = simState.z;
-      squadron.update(elapsed, delta, _heroAnchor);
-      _sandMechCtx.mechX = simState.x;
-      _sandMechCtx.mechY = simState.y - terrainUnderMech;
-      _sandMechCtx.mechZ = simState.z;
-      _sandMechCtx.moveSpeed = simState.moveSpeed;
-      _sandMechCtx.grounded = simState.grounded;
-      canyon.update(elapsed, delta, _sandMechCtx);
+      stepHumanKinematics(simState, _mergedInput, delta, studioFloorHeightAt);
+      human.applyPose(simState, elapsed, 0);
 
-      const inCockpit = mode === 'cockpit';
-      controls.enabled = !inCockpit;
-      cockpitRig.update(simState, _mergedInput, elapsed, inCockpit, propsRef.current.mechStyle);
-
-      // Smooth FOV transition (wider 62° inside cockpit windshield, 45° outside)
-      const targetFov = inCockpit ? 62 : DEFAULT_DRONE_CONFIG.fovDeg;
-      if (Math.abs(camera.fov - targetFov) > 0.05) {
-        camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 7.5, delta);
-        camera.updateProjectionMatrix();
-      }
-
-      // Camera Choreography
       if (mode !== 'free' && !lastUserDragging) {
         if (mode === 'orbit360') {
-          orbitAngle = advanceOrbitAngle(orbitAngle, delta, spd, playing, DEFAULT_DRONE_CONFIG);
+          orbitAngle = advanceOrbitAngle(orbitAngle, delta, spd, playing, DEFAULT_CLINICAL_CAMERA);
         }
         const pose = computeCameraPose(
           mode,
           orbitAngle,
-          groundHeightAt,
-          DEFAULT_DRONE_CONFIG,
+          studioFloorHeightAt,
+          DEFAULT_CLINICAL_CAMERA,
           simState,
         );
         _desiredPos.set(pose.x, pose.y, pose.z);
         _targetVec.set(pose.targetX, pose.targetY, pose.targetZ);
 
-        const dampFactor = transitionAlpha < 0.99 ? 1 - Math.exp(-5.5 * delta) : 1.0;
+        const dampFactor = transitionAlpha < 0.99 ? 1 - Math.exp(-6.5 * delta) : 1.0;
         if (transitionAlpha < 0.99) {
           camera.position.lerp(_desiredPos, dampFactor);
           controls.target.lerp(_targetVec, dampFactor);
-          if (camera.position.distanceTo(_desiredPos) < 0.35) {
+          if (camera.position.distanceTo(_desiredPos) < 0.12) {
             transitionAlpha = 1;
           }
         } else {
@@ -559,18 +478,14 @@ export default function MechViewport({
           controls.target.copy(_targetVec);
         }
         camera.lookAt(controls.target);
-        if (!inCockpit) {
-          controls.update();
-        }
+        controls.update();
       } else {
         controls.update();
-        const floorY = groundHeightAt(camera.position.x, camera.position.z) + 2.2;
-        if (camera.position.y < floorY) {
-          camera.position.y = floorY;
+        if (camera.position.y < 0.5) {
+          camera.position.y = 0.5;
         }
       }
 
-      // Throttled telemetry update (~8Hz) so React never re-renders at 60Hz
       if (elapsed - lastTelemetryPush >= 0.12) {
         lastTelemetryPush = elapsed;
         const az = normalizeAzimuthDeg(
@@ -582,28 +497,17 @@ export default function MechViewport({
         );
         propsRef.current.onTelemetryUpdate({
           azimuthDeg: Math.round(az),
-          altitudeM: Math.round(camera.position.y),
-          distanceM: Math.round(dist),
-          mechX: Number(simState.x.toFixed(1)),
-          mechY: Number((simState.y - terrainUnderMech).toFixed(1)),
-          mechZ: Number(simState.z.toFixed(1)),
-          speedMs: Number(Math.abs(simState.moveSpeed).toFixed(1)),
+          distanceM: Number((dist * 0.1).toFixed(2)),
+          posX: Number((simState.x * 0.1).toFixed(2)),
+          posY: Number((simState.y * 0.1).toFixed(2)),
+          posZ: Number((simState.z * 0.1).toFixed(2)),
+          speedMs: Number((Math.abs(simState.moveSpeed) * 0.1).toFixed(1)),
           grounded: simState.grounded,
           activeAction: describeActiveAction(_mergedInput, simState.grounded, simState.moveSpeed),
         });
       }
 
-      if (composer) {
-        try {
-          composer.render();
-        } catch {
-          composer.dispose();
-          composer = null;
-          renderer.render(scene, camera);
-        }
-      } else {
-        renderer.render(scene, camera);
-      }
+      renderer.render(scene, camera);
 
       if (isSoftwareGl) {
         afterDraw(tick);
@@ -628,13 +532,10 @@ export default function MechViewport({
       controls.dispose();
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
-      cockpitRig.dispose();
-      squadron.dispose();
-      mech.dispose();
-      canyon.dispose();
+      human.dispose();
+      studio.dispose();
       mats.dispose();
       envTarget?.dispose();
-      if (composer) composer.dispose();
       renderer.dispose();
       if (canvas.parentElement === container) {
         container.removeChild(canvas);
@@ -644,21 +545,11 @@ export default function MechViewport({
 
   if (contextLost) {
     return (
-      <div className="fixed inset-0 w-full h-full flex items-center justify-center bg-[#181411] text-stone-200 p-6">
-        <div className="max-w-md text-center space-y-4">
-          <Image
-            src="/assets/aistudio/image_3a9ca363.png"
-            alt="Colossal alien robot mech in desert canyon"
-            width={192}
-            height={256}
-            className="w-48 h-64 object-cover mx-auto rounded-xl border border-white/15"
-            referrerPolicy="no-referrer"
-          />
-          <h2 className="font-display text-lg font-semibold text-white">
-            WebGL Context Unavailable
-          </h2>
-          <p className="text-sm text-stone-400">
-            Hardware or software WebGL rendering could not be initialized in this browser session.
+      <div className="fixed inset-0 w-full h-full flex items-center justify-center bg-[#1b232e] text-slate-200 p-6">
+        <div className="max-w-md text-center space-y-3 border border-slate-700 bg-slate-900/90 rounded-xl p-6">
+          <h2 className="text-lg font-semibold text-white">3D WebGL 렌더링을 시작할 수 없습니다</h2>
+          <p className="text-sm text-slate-400">
+            현재 브라우저 세션에서 하드웨어 또는 소프트웨어 WebGL 컨텍스트가 비활성화되어 있습니다.
           </p>
         </div>
       </div>
@@ -668,8 +559,8 @@ export default function MechViewport({
   return (
     <div
       ref={mountRef}
-      data-testid="mech-viewport-container"
-      className="fixed inset-0 w-full h-full overflow-hidden bg-[#181411]"
+      data-testid="anatomy-viewport-container"
+      className="fixed inset-0 w-full h-full overflow-hidden bg-[#1b232e]"
     />
   );
 }

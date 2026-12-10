@@ -1,74 +1,76 @@
 /**
- * Realistic heroic combat-mech proportion blueprint (64m total stature).
+ * Clinical adult human anatomical proportion specification.
+ * Scene scale: 1 world unit = 10 cm (17.8 units = 178.0 cm stature).
  *
- * Calibrated to cinema-grade real-robot proportions (~9 heads tall):
- * - Legs occupy ~54% of total stature (hip at y = 34.4m, knee at y = 18.8m, soles flush at y = 0)
- * - Compact predatory Valkyrie head (~7.0m tall, ~11% of total height)
- * - Athletic V-taper torso with elbow aligned at waist height (y = 38.4m)
- *   and fingertips resting naturally at mid-thigh (y = 22.8m)
+ * Calibrated to standard medical anatomy (~7.74 heads tall):
+ * - Cranium & face height: 2.30u (23.0 cm)
+ * - Greater trochanter / hip pivot: y = 9.20u (51.7% of total stature)
+ * - Knee joint center: y = 4.75u; Ankle malleolus: y = 0.70u; Plantar sole: y = 0.00u
+ * - Acromion / shoulder pivot: y = 14.15u, biacromial half-span = 2.18u (~43.6 cm shoulder width)
+ * - Natural arm reach: elbow near waist (y = 10.6u), fingertips resting at upper-mid thigh (y = 6.2u)
  */
-export interface MechProportionSpec {
-  totalHeightM: number;
-  headHeightM: number;
+export interface HumanProportionSpec {
+  totalHeightU: number;
+  headHeightU: number;
   headCenterY: number;
   neckBaseY: number;
   torsoBaseY: number;
   shoulderLocalY: number;
   shoulderHalfSpanX: number;
-  upperArmLengthM: number;
-  forearmLengthM: number;
-  handLengthM: number;
+  upperArmLengthU: number;
+  forearmLengthU: number;
+  handLengthU: number;
   pelvisCenterY: number;
   hipHalfSpanX: number;
   hipY: number;
-  thighLengthM: number;
-  shinLengthM: number;
-  footHeightM: number;
+  thighLengthU: number;
+  shinLengthU: number;
+  footHeightU: number;
 }
 
-export const HEROIC_MECH_PROPORTIONS: MechProportionSpec = {
-  totalHeightM: 64.0,
-  headHeightM: 7.0,
-  headCenterY: 58.2,
-  neckBaseY: 54.2,
-  torsoBaseY: 37.8,
-  shoulderLocalY: 14.0, // world y = 51.8m
-  shoulderHalfSpanX: 12.0,
-  upperArmLengthM: 11.8, // elbow at world y = 38.4m (natural waist alignment)
-  forearmLengthM: 11.4, // wrist at world y = 27.0m
-  handLengthM: 4.2, // fingertips at world y = 22.8m (natural mid-thigh reach)
-  pelvisCenterY: 35.6,
-  hipHalfSpanX: 6.4,
-  hipY: 34.4, // 53.75% of total 64m stature
-  thighLengthM: 15.6, // knee at world y = 18.8m
-  shinLengthM: 15.8, // ankle at world y = 3.0m
-  footHeightM: 3.0, // sole dead flush at y = 0.0m
+export const HUMAN_ANATOMY_PROPORTIONS: HumanProportionSpec = {
+  totalHeightU: 17.8,
+  headHeightU: 2.3,
+  headCenterY: 16.45,
+  neckBaseY: 14.9,
+  torsoBaseY: 10.2,
+  shoulderLocalY: 3.92, // world y = 14.12 (acromion)
+  shoulderHalfSpanX: 1.98,
+  upperArmLengthU: 3.15, // elbow at world y = 10.65 (natural waist alignment)
+  forearmLengthU: 2.55, // wrist at world y = 8.10
+  handLengthU: 1.85, // fingertips at world y = 6.25 (upper-mid thigh)
+  pelvisCenterY: 9.6,
+  hipHalfSpanX: 1.06,
+  hipY: 9.2, // 51.69% of 17.8u total stature
+  thighLengthU: 4.45, // knee at world y = 4.75
+  shinLengthU: 4.05, // ankle at world y = 0.70
+  footHeightU: 0.7, // plantar sole flush at y = 0.00
 };
 
 export interface DerivedAnatomyMetrics {
-  headToBodyRatio: number; // ~8.0 - 9.8 for heroic real-robot stature
-  legToBodyRatio: number; // ~0.50 - 0.56 for athletic realistic legs
+  headToBodyRatio: number; // ~7.3 - 8.1 for realistic clinical adult
+  legToBodyRatio: number; // ~0.49 - 0.54 for natural human proportions
   shoulderWorldY: number;
   elbowWorldY: number;
   fingertipWorldY: number;
   kneeWorldY: number;
   soleWorldY: number;
-  shoulderToHipWidthRatio: number; // V-taper > 1.5
+  shoulderToHipWidthRatio: number; // natural human anatomical ratio (~1.7 - 2.2)
 }
 
 export function computeAnatomyMetrics(
-  spec: MechProportionSpec = HEROIC_MECH_PROPORTIONS,
+  spec: HumanProportionSpec = HUMAN_ANATOMY_PROPORTIONS,
 ): DerivedAnatomyMetrics {
   const shoulderWorldY = spec.torsoBaseY + spec.shoulderLocalY;
-  const armAnchorY = shoulderWorldY - 1.6;
-  const elbowWorldY = armAnchorY - spec.upperArmLengthM;
-  const fingertipWorldY = elbowWorldY - spec.forearmLengthM - spec.handLengthM;
-  const kneeWorldY = spec.hipY - spec.thighLengthM;
-  const soleWorldY = kneeWorldY - spec.shinLengthM - spec.footHeightM;
+  const armAnchorY = shoulderWorldY - 0.35;
+  const elbowWorldY = armAnchorY - spec.upperArmLengthU;
+  const fingertipWorldY = elbowWorldY - spec.forearmLengthU - spec.handLengthU;
+  const kneeWorldY = spec.hipY - spec.thighLengthU;
+  const soleWorldY = kneeWorldY - spec.shinLengthU - spec.footHeightU;
 
   return {
-    headToBodyRatio: spec.totalHeightM / spec.headHeightM,
-    legToBodyRatio: spec.hipY / spec.totalHeightM,
+    headToBodyRatio: spec.totalHeightU / spec.headHeightU,
+    legToBodyRatio: spec.hipY / spec.totalHeightU,
     shoulderWorldY,
     elbowWorldY,
     fingertipWorldY,

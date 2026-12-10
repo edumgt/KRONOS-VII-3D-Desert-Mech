@@ -1,138 +1,99 @@
-export type MechStyleId = 'apex' | 'stealth' | 'sovereign';
+export type AnatomyLayerId = 'skin' | 'muscular' | 'skeletal';
 
-export interface MechStyleConfig {
-  id: MechStyleId;
+export interface AnatomyLayerConfig {
+  id: AnatomyLayerId;
   label: string;
   subtitle: string;
-  armorPrimaryColor: number;
-  armorSecondaryColor: number;
-  armorExtrudeColor: number;
-  armorAccentColor: number;
-  innerFrameColor: number;
-  emissiveColor: number;
-  emissiveGlowColor: number;
-  wispColor: number;
-  hudPrimaryHex: string;
-  hudSecondaryHex: string;
-  armorRoughness: number;
-  armorMetalness: number;
-  accentRoughness: number;
-  accentMetalness: number;
+  skinVisible: boolean;
+  skinOpacity: number;
+  skinGhost: boolean;
+  musclesVisible: boolean;
+  tendonsVisible: boolean;
+  skeletonVisible: boolean;
+  eyesVisible: boolean;
+  hairVisible: boolean;
+  hudAccentHex: string;
 }
 
-export const MECH_STYLES: Record<MechStyleId, MechStyleConfig> = {
-  apex: {
-    id: 'apex',
-    label: '에이펙스',
-    subtitle: 'Tactical Titanium · Cyan Plasma',
-    armorPrimaryColor: 0x707d8c,
-    armorSecondaryColor: 0x3b4450,
-    armorExtrudeColor: 0x4b5664,
-    armorAccentColor: 0xe3b45a,
-    innerFrameColor: 0x161b21,
-    emissiveColor: 0x00ecff,
-    emissiveGlowColor: 0x00b4ff,
-    wispColor: 0x4aeaff,
-    hudPrimaryHex: '#00ecff',
-    hudSecondaryHex: '#8ef0ff',
-    armorRoughness: 0.44,
-    armorMetalness: 0.82,
-    accentRoughness: 0.2,
-    accentMetalness: 0.95,
+export const ANATOMY_LAYERS: Record<AnatomyLayerId, AnatomyLayerConfig> = {
+  skin: {
+    id: 'skin',
+    label: '표층 피부',
+    subtitle: '표면 해부학 · Epidermis & Surface Landmarks',
+    skinVisible: true,
+    skinOpacity: 1.0,
+    skinGhost: false,
+    musclesVisible: false,
+    tendonsVisible: false,
+    skeletonVisible: false,
+    eyesVisible: true,
+    hairVisible: true,
+    hudAccentHex: '#38bdf8',
   },
-  stealth: {
-    id: 'stealth',
-    label: '발키리',
-    subtitle: 'Obsidian Carbon · Crimson Plasma',
-    armorPrimaryColor: 0x3f444e,
-    armorSecondaryColor: 0x1e222a,
-    armorExtrudeColor: 0x252a33,
-    armorAccentColor: 0xc8323e,
-    innerFrameColor: 0x101216,
-    emissiveColor: 0xff2b4a,
-    emissiveGlowColor: 0xff1436,
-    wispColor: 0xff5a6e,
-    hudPrimaryHex: '#ff3b5c',
-    hudSecondaryHex: '#ff96a6',
-    armorRoughness: 0.52,
-    armorMetalness: 0.78,
-    accentRoughness: 0.22,
-    accentMetalness: 0.92,
+  muscular: {
+    id: 'muscular',
+    label: '근육 해부',
+    subtitle: '근육·건 해부 · Écorché Striated Myology',
+    skinVisible: false,
+    skinOpacity: 0.0,
+    skinGhost: false,
+    musclesVisible: true,
+    tendonsVisible: true,
+    skeletonVisible: true, // Underlying skull, clavicle/acromion, rib margins & ankle bones support écorché
+    eyesVisible: true,
+    hairVisible: false,
+    hudAccentHex: '#f87171',
   },
-  sovereign: {
-    id: 'sovereign',
-    label: '소버린',
-    subtitle: 'Pearl Ceramic · Imperial Gold',
-    armorPrimaryColor: 0xe4dfd4,
-    armorSecondaryColor: 0x313a4a,
-    armorExtrudeColor: 0xd0c9ba,
-    armorAccentColor: 0xf4be48,
-    innerFrameColor: 0x171b22,
-    emissiveColor: 0xffb830,
-    emissiveGlowColor: 0xff8c1a,
-    wispColor: 0xffcf6b,
-    hudPrimaryHex: '#ffb830',
-    hudSecondaryHex: '#ffe099',
-    armorRoughness: 0.42,
-    armorMetalness: 0.65,
-    accentRoughness: 0.18,
-    accentMetalness: 0.96,
+  skeletal: {
+    id: 'skeletal',
+    label: '골격·투시',
+    subtitle: '골격계 투시 · Osteology & Translucent Contour',
+    skinVisible: true,
+    skinOpacity: 0.16,
+    skinGhost: true,
+    musclesVisible: false,
+    tendonsVisible: false,
+    skeletonVisible: true,
+    eyesVisible: false,
+    hairVisible: false,
+    hudAccentHex: '#e2e8f0',
   },
 };
 
-export const MECH_STYLE_LIST: MechStyleConfig[] = [
-  MECH_STYLES.apex,
-  MECH_STYLES.stealth,
-  MECH_STYLES.sovereign,
+export const ANATOMY_LAYER_LIST: AnatomyLayerConfig[] = [
+  ANATOMY_LAYERS.skin,
+  ANATOMY_LAYERS.muscular,
+  ANATOMY_LAYERS.skeletal,
 ];
 
-export function getMechStyleConfig(id: MechStyleId): MechStyleConfig {
-  return MECH_STYLES[id] ?? MECH_STYLES.apex;
+export function getAnatomyLayerConfig(id: AnatomyLayerId): AnatomyLayerConfig {
+  return ANATOMY_LAYERS[id] ?? ANATOMY_LAYERS.skin;
 }
 
-export interface WingFlareOutput {
-  wingSpreadRad: number;
-  thrusterScaleY: number;
-  bladeExtend: number;
-  coreSpinRad: number;
+export interface PhysiologicalBreathingState {
+  thoracicExpandX: number;
+  thoracicExpandZ: number;
+  ribLiftY: number;
+  diaphragmOffsetY: number;
 }
 
 /**
- * Pure kinematic calculation for dorsal jet-wing binder spread, thruster flame length,
- * forearm plasma blade extension, and reactor core rotation.
+ * Pure physiological respiratory chest/ribcage micromotion for clinical lifelike posture.
  */
-export function computeMechStyleDynamics(
-  boostActive: boolean,
-  grounded: boolean,
-  armAttackActive: boolean,
+export function computeRespiratoryState(
   moveSpeedAbs: number,
+  grounded: boolean,
   elapsedSec: number,
-): WingFlareOutput {
-  const speedRatio = Math.min(1, Math.max(0, moveSpeedAbs / 24));
-  const airborneBoost = grounded ? 0 : 1;
-  const boostFactor = boostActive ? 1 : 0;
-
-  const wingSpreadRad =
-    0.18 +
-    speedRatio * 0.22 +
-    boostFactor * 0.28 +
-    airborneBoost * 0.24 +
-    Math.sin(elapsedSec * 1.4) * 0.025;
-
-  const thrusterScaleY =
-    0.55 +
-    speedRatio * 0.45 +
-    boostFactor * 0.85 +
-    airborneBoost * 0.75 +
-    Math.sin(elapsedSec * 18.0) * 0.08;
-
-  const bladeExtend = armAttackActive ? 1.0 : 0.48 + boostFactor * 0.22;
-  const coreSpinRad = elapsedSec * (1.2 + boostFactor * 2.6 + airborneBoost * 1.8);
+): PhysiologicalBreathingState {
+  const exertion = Math.min(1, Math.max(0, moveSpeedAbs / 20)) + (grounded ? 0 : 0.3);
+  const breathRate = 1.45 + exertion * 1.1;
+  const cycle = Math.sin(elapsedSec * breathRate) * 0.5 + 0.5;
+  const amp = 1 + exertion * 0.45;
 
   return {
-    wingSpreadRad,
-    thrusterScaleY: Math.max(0.3, thrusterScaleY),
-    bladeExtend,
-    coreSpinRad,
+    thoracicExpandX: 1 + cycle * 0.012 * amp,
+    thoracicExpandZ: 1 + cycle * 0.022 * amp,
+    ribLiftY: cycle * 0.035 * amp,
+    diaphragmOffsetY: Math.sin(elapsedSec * breathRate) * 0.028 * amp,
   };
 }

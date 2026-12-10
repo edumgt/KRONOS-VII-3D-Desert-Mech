@@ -1,41 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MECH_STYLE_LIST,
-  computeMechStyleDynamics,
-  getMechStyleConfig,
+  ANATOMY_LAYER_LIST,
+  computeRespiratoryState,
+  getAnatomyLayerConfig,
 } from './mechStyles';
 
-test('all mech style presets expose distinct armor/emissive palettes and healthy material contrast', () => {
-  assert.equal(MECH_STYLE_LIST.length, 3);
-  const emissiveSet = new Set(MECH_STYLE_LIST.map((s) => s.emissiveColor));
-  assert.equal(emissiveSet.size, 3, 'Each style must have a distinct emissive plasma hue');
+test('all medical visualization layers expose valid skin, muscular écorché, and skeletal visibility', () => {
+  assert.equal(ANATOMY_LAYER_LIST.length, 3);
+  const ids = new Set(ANATOMY_LAYER_LIST.map((l) => l.id));
+  assert.deepEqual([...ids], ['skin', 'muscular', 'skeletal']);
 
-  for (const style of MECH_STYLE_LIST) {
-    const resolved = getMechStyleConfig(style.id);
-    assert.equal(resolved.id, style.id);
-    assert.ok(
-      Math.abs(style.armorRoughness - style.accentRoughness) >= 0.2,
-      `Style ${style.id} should maintain visible roughness contrast between armor and metallic accent`,
-    );
-  }
+  const skin = getAnatomyLayerConfig('skin');
+  assert.equal(skin.skinVisible, true);
+  assert.equal(skin.skinGhost, false);
+  assert.equal(skin.musclesVisible, false);
+
+  const muscular = getAnatomyLayerConfig('muscular');
+  assert.equal(muscular.skinVisible, false);
+  assert.equal(muscular.musclesVisible, true);
+  assert.equal(muscular.tendonsVisible, true);
+
+  const skeletal = getAnatomyLayerConfig('skeletal');
+  assert.equal(skeletal.skinVisible, true);
+  assert.equal(skeletal.skinGhost, true);
+  assert.ok(skeletal.skinOpacity > 0.05 && skeletal.skinOpacity < 0.35);
+  assert.equal(skeletal.skeletonVisible, true);
 });
 
-test('dorsal jet-wing flare, thruster scale, and plasma blades react strongly to jump, boost, and attacks', () => {
-  const idle = computeMechStyleDynamics(false, true, false, 0, 1.0);
-  const jumping = computeMechStyleDynamics(true, false, false, 12, 1.0);
-  const attacking = computeMechStyleDynamics(false, true, true, 0, 1.0);
+test('physiological respiratory micromotion expands thorax smoothly and scales with exertion', () => {
+  const rest = computeRespiratoryState(0, true, 1.0);
+  const active = computeRespiratoryState(20, false, 1.0);
 
-  assert.ok(
-    jumping.wingSpreadRad > idle.wingSpreadRad + 0.4,
-    'Wings should flare wider during airborne boost',
-  );
-  assert.ok(
-    jumping.thrusterScaleY > idle.thrusterScaleY + 1.2,
-    'Thruster plumes should elongate significantly during jump boost',
-  );
-  assert.ok(
-    attacking.bladeExtend > idle.bladeExtend + 0.4,
-    'Forearm plasma blades should extend fully during arm attacks',
-  );
+  assert.ok(rest.thoracicExpandX >= 1.0 && rest.thoracicExpandZ >= 1.0);
+  assert.ok(active.ribLiftY >= 0);
 });

@@ -1,89 +1,86 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MECH_ARENA_RADIUS,
+  STUDIO_ARENA_RADIUS,
   createEmptyInput,
-  createInitialMechState,
-  stepMechKinematics,
+  createInitialHumanState,
+  stepHumanKinematics,
 } from './mechController';
-import { groundHeightAt } from './desertTerrain';
 
-test('walking forward moves mech along yaw, cycles walkPhase, and tracks terrain height', () => {
-  const state = createInitialMechState();
+const flatStudioFloor = () => 0;
+
+test('walking forward moves human subject along yaw, cycles gait walkPhase, and remains grounded', () => {
+  const state = createInitialHumanState();
   const input = createEmptyInput();
   input.forward = true;
 
   for (let i = 0; i < 40; i++) {
-    stepMechKinematics(state, input, 0.05, groundHeightAt);
+    stepHumanKinematics(state, input, 0.05, flatStudioFloor);
   }
 
-  assert.ok(state.z > 10, `expected mech to walk forward (+z), got z=${state.z}`);
+  assert.ok(state.z > 8, `expected subject to walk forward (+z), got z=${state.z}`);
   assert.ok(state.walkPhase > 1.0, `expected walkPhase to advance, got ${state.walkPhase}`);
   assert.equal(state.grounded, true);
-  assert.ok(
-    Math.abs(state.y - groundHeightAt(state.x, state.z)) < 0.05,
-    'walking mech must remain grounded on desert terrain',
-  );
+  assert.ok(Math.abs(state.y) < 0.02);
 });
 
-test('jump input launches mech airborne and lands cleanly on terrain', () => {
-  const state = createInitialMechState();
+test('jump input launches subject vertically and lands smoothly on y=0 studio floor', () => {
+  const state = createInitialHumanState();
   const input = createEmptyInput();
   input.jump = true;
 
-  stepMechKinematics(state, input, 0.05, groundHeightAt);
+  stepHumanKinematics(state, input, 0.05, flatStudioFloor);
   assert.equal(state.grounded, false);
-  assert.ok(state.y > 0.5, `expected mech y > 0.5 after jump, got ${state.y}`);
-  assert.ok(state.boostActive, 'thruster boost should activate mid-jump');
+  assert.ok(state.y > 0.2, `expected y > 0.2 after jump, got ${state.y}`);
 
   input.jump = false;
-  for (let i = 0; i < 60; i++) {
-    stepMechKinematics(state, input, 0.05, groundHeightAt);
+  for (let i = 0; i < 40; i++) {
+    stepHumanKinematics(state, input, 0.05, flatStudioFloor);
   }
 
   assert.equal(state.grounded, true);
-  assert.ok(Math.abs(state.y - groundHeightAt(state.x, state.z)) < 0.05);
+  assert.ok(Math.abs(state.y) < 0.02);
 });
 
-test('arm raise, punch, and leg kick keys articulate joints smoothly and return on release', () => {
-  const state = createInitialMechState();
+test('upper and lower limb flexion inputs articulate anatomical joints and settle cleanly on release', () => {
+  const state = createInitialHumanState();
   const input = createEmptyInput();
   input.raiseLeftArm = true;
-  input.punchRight = true;
-  input.kickLeft = true;
+  input.reachRightArm = true;
+  input.flexLeftLeg = true;
 
   for (let i = 0; i < 20; i++) {
-    stepMechKinematics(state, input, 0.05, groundHeightAt);
+    stepHumanKinematics(state, input, 0.05, flatStudioFloor);
   }
 
-  assert.ok(state.leftShoulderPitch < -1.2, `expected left arm raised, got ${state.leftShoulderPitch}`);
-  assert.ok(state.rightShoulderPitch < -1.0, `expected right arm punching, got ${state.rightShoulderPitch}`);
-  assert.ok(state.leftHipPitch < -0.7, `expected left leg kicking forward, got ${state.leftHipPitch}`);
+  assert.ok(state.leftShoulderPitch < -1.2, `expected left shoulder flexion, got ${state.leftShoulderPitch}`);
+  assert.ok(state.rightShoulderPitch < -1.1, `expected right arm reach, got ${state.rightShoulderPitch}`);
+  assert.ok(state.leftHipPitch < -0.7 && state.leftKneePitch > 0.7);
 
-  // Release all keys
   input.raiseLeftArm = false;
-  input.punchRight = false;
-  input.kickLeft = false;
+  input.reachRightArm = false;
+  input.flexLeftLeg = false;
   for (let i = 0; i < 40; i++) {
-    stepMechKinematics(state, input, 0.05, groundHeightAt);
+    stepHumanKinematics(state, input, 0.05, flatStudioFloor);
   }
 
   assert.ok(Math.abs(state.leftShoulderPitch) < 0.15);
   assert.ok(Math.abs(state.rightShoulderPitch) < 0.15);
   assert.ok(Math.abs(state.leftHipPitch) < 0.15);
+  assert.ok(Math.abs(state.leftKneePitch) < 0.15);
 });
 
-test('mech movement clamps inside safe canyon arena radius', () => {
-  const state = createInitialMechState();
-  state.z = MECH_ARENA_RADIUS - 1;
+test('subject movement stays within calibrated studio platform radius', () => {
+  const state = createInitialHumanState();
+  state.z = STUDIO_ARENA_RADIUS - 0.5;
   const input = createEmptyInput();
   input.forward = true;
   input.sprint = true;
 
   for (let i = 0; i < 40; i++) {
-    stepMechKinematics(state, input, 0.05, groundHeightAt);
+    stepHumanKinematics(state, input, 0.05, flatStudioFloor);
   }
 
   const r = Math.hypot(state.x, state.z);
-  assert.ok(r <= MECH_ARENA_RADIUS + 1e-6, `expected clamped radius <= ${MECH_ARENA_RADIUS}, got ${r}`);
+  assert.ok(r <= STUDIO_ARENA_RADIUS + 1e-6);
 });

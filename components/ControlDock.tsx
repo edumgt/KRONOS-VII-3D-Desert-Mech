@@ -2,19 +2,19 @@
 
 import React from 'react';
 import {
+  Activity,
   Camera,
   ChevronDown,
   ChevronUp,
-  Gamepad2,
+  Layers,
   Pause,
   Play,
   RotateCcw,
-  Sparkles,
   Sun,
 } from 'lucide-react';
-import { AtmospherePreset, CameraMode } from '@/lib/scene/cameraRig';
-import { MECH_STYLE_LIST, MechStyleId } from '@/lib/scene/mechStyles';
-import { MechActionKey } from './MechViewport';
+import { CameraMode, LightingPreset } from '@/lib/scene/cameraRig';
+import { ANATOMY_LAYER_LIST, AnatomyLayerId } from '@/lib/scene/mechStyles';
+import { AnatomyActionKey } from './MechViewport';
 
 export interface ControlDockProps {
   isPlaying: boolean;
@@ -23,12 +23,12 @@ export interface ControlDockProps {
   onSelectSpeed: (speed: number) => void;
   cameraMode: CameraMode;
   onSelectCameraMode: (mode: CameraMode) => void;
-  atmosphere: AtmospherePreset;
-  onSelectAtmosphere: (preset: AtmospherePreset) => void;
-  mechStyle: MechStyleId;
-  onSelectMechStyle: (style: MechStyleId) => void;
+  lighting: LightingPreset;
+  onSelectLighting: (preset: LightingPreset) => void;
+  anatomyLayer: AnatomyLayerId;
+  onSelectAnatomyLayer: (layerId: AnatomyLayerId) => void;
   onResetOrbit: () => void;
-  onActionHold: (action: MechActionKey, active: boolean) => void;
+  onActionHold: (action: AnatomyActionKey, active: boolean) => void;
   activeActionLabel: string;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
@@ -42,33 +42,33 @@ const SPEED_OPTIONS = [
 ];
 
 const CAMERA_OPTIONS: { label: string; value: CameraMode }[] = [
-  { label: '360° Drone', value: 'orbit360' },
-  { label: '조종관', value: 'cockpit' },
-  { label: '파일럿', value: 'pilot3rd' },
-  { label: 'Free', value: 'free' },
-  { label: 'Scale', value: 'lowScale' },
-  { label: 'Rear', value: 'rearSpine' },
+  { label: '360° 회전', value: 'orbit360' },
+  { label: '전면', value: 'anterior' },
+  { label: '측면', value: 'lateral' },
+  { label: '후면', value: 'posterior' },
+  { label: '상체·두부', value: 'upper' },
+  { label: '자유 시점', value: 'free' },
 ];
 
-const ATMOSPHERE_OPTIONS: { label: string; value: AtmospherePreset }[] = [
-  { label: 'Sunbreak', value: 'sunbreak' },
-  { label: 'Dusk', value: 'dusk' },
-  { label: 'Storm', value: 'storm' },
+const LIGHTING_OPTIONS: { label: string; value: LightingPreset }[] = [
+  { label: '표준', value: 'clinical' },
+  { label: '무영등', value: 'surgical' },
+  { label: '콘트라스트', value: 'contrast' },
 ];
 
-const PILOT_CONTROLS: { keyHint: string; label: string; action: MechActionKey }[] = [
+const KINESIOLOGY_CONTROLS: { keyHint: string; label: string; action: AnatomyActionKey }[] = [
   { keyHint: 'W', label: '걷기', action: 'forward' },
   { keyHint: 'S', label: '후진', action: 'backward' },
   { keyHint: 'A', label: '좌회전', action: 'turnLeft' },
   { keyHint: 'D', label: '우회전', action: 'turnRight' },
-  { keyHint: 'Space', label: '점프', action: 'jump' },
-  { keyHint: 'Shift', label: '부스터', action: 'sprint' },
-  { keyHint: 'Q', label: '왼팔', action: 'raiseLeftArm' },
-  { keyHint: 'E', label: '오른팔', action: 'raiseRightArm' },
-  { keyHint: 'Z', label: '왼펀치', action: 'punchLeft' },
-  { keyHint: 'C', label: '오른펀치', action: 'punchRight' },
-  { keyHint: '1', label: '왼발차기', action: 'kickLeft' },
-  { keyHint: '2', label: '오른발차기', action: 'kickRight' },
+  { keyHint: 'Space', label: '도약', action: 'jump' },
+  { keyHint: 'X', label: '스쿼트', action: 'crouch' },
+  { keyHint: 'Q', label: '왼팔 들기', action: 'raiseLeftArm' },
+  { keyHint: 'E', label: '오른팔 들기', action: 'raiseRightArm' },
+  { keyHint: 'Z', label: '왼팔 뻗기', action: 'reachLeftArm' },
+  { keyHint: 'C', label: '오른팔 뻗기', action: 'reachRightArm' },
+  { keyHint: '1', label: '왼다리 굴곡', action: 'flexLeftLeg' },
+  { keyHint: '2', label: '오른다리 굴곡', action: 'flexRightLeg' },
 ];
 
 export default function ControlDock({
@@ -78,10 +78,10 @@ export default function ControlDock({
   onSelectSpeed,
   cameraMode,
   onSelectCameraMode,
-  atmosphere,
-  onSelectAtmosphere,
-  mechStyle,
-  onSelectMechStyle,
+  lighting,
+  onSelectLighting,
+  anatomyLayer,
+  onSelectAnatomyLayer,
   onResetOrbit,
   onActionHold,
   activeActionLabel,
@@ -93,28 +93,26 @@ export default function ControlDock({
       className="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center pointer-events-none max-w-[98vw]"
       data-testid="control-dock-wrapper"
     >
-      {/* Collapse / Expand toggle attached cleanly to top edge of dock */}
       <button
         type="button"
         onClick={onToggleCollapse}
         aria-expanded={!isCollapsed}
-        aria-label={isCollapsed ? 'Show Controls' : 'Hide Controls'}
-        className="pointer-events-auto mb-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-t-md rounded-b bg-[#12100e]/92 border border-white/15 text-[11px] font-medium text-stone-200 hover:text-white hover:border-cyan-400/50 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+        aria-label={isCollapsed ? '제어 패널 열기' : '제어 패널 숨기기'}
+        className="pointer-events-auto mb-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-t-md rounded-b bg-[#0f151d]/95 border border-slate-700/80 text-[11px] font-medium text-slate-200 hover:text-white hover:border-sky-400/60 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
       >
         {isCollapsed ? (
           <>
-            <ChevronUp className="w-3 h-3 text-cyan-400" aria-hidden="true" />
-            <span>Show Controls</span>
+            <ChevronUp className="w-3 h-3 text-sky-400" aria-hidden="true" />
+            <span>패널 열기</span>
           </>
         ) : (
           <>
-            <ChevronDown className="w-3 h-3 text-cyan-400" aria-hidden="true" />
-            <span>Hide Controls</span>
+            <ChevronDown className="w-3 h-3 text-sky-400" aria-hidden="true" />
+            <span>패널 숨기기</span>
           </>
         )}
       </button>
 
-      {/* Compact collapsible bottom dock */}
       <div
         className={`pointer-events-auto transition-all duration-200 ease-out origin-bottom ${
           isCollapsed
@@ -122,26 +120,25 @@ export default function ControlDock({
             : 'translate-y-0 opacity-100'
         }`}
       >
-        <div className="flex flex-col items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#12100e]/92 border border-white/15 shadow-2xl">
-          {/* Row 1: Orbit, Speed, Camera Views (including Cockpit/Pilot), Atmosphere */}
-          <div className="flex flex-wrap lg:flex-nowrap items-center justify-center gap-x-2 gap-y-1">
-            {/* Play / Pause & Reset */}
-            <div className="flex items-center gap-1 pr-2 border-r border-white/10">
+        <div className="flex flex-col items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#0f151d]/95 border border-slate-700/80 shadow-2xl">
+          {/* Row 1: Turntable, Speed, Clinical Camera Views, Lighting, Anatomy Layers */}
+          <div className="flex flex-wrap xl:flex-nowrap items-center justify-center gap-x-2 gap-y-1">
+            <div className="flex items-center gap-1 pr-2 border-r border-slate-700/70">
               <button
                 type="button"
                 onClick={onTogglePlay}
-                aria-label={isPlaying ? 'Pause Drone Orbit' : 'Play Drone Orbit'}
-                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-cyan-500/20 border border-cyan-400/40 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/30 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                aria-label={isPlaying ? '회전 일시정지' : '360° 회전 재생'}
+                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-sky-500/20 border border-sky-400/40 text-xs font-semibold text-sky-200 hover:bg-sky-500/30 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
               >
                 {isPlaying ? (
                   <>
                     <Pause className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Pause</span>
+                    <span>정지</span>
                   </>
                 ) : (
                   <>
                     <Play className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Orbit</span>
+                    <span>회전</span>
                   </>
                 )}
               </button>
@@ -149,22 +146,21 @@ export default function ControlDock({
               <button
                 type="button"
                 onClick={onResetOrbit}
-                aria-label="Reset Front View"
-                title="Reset Position & View"
-                className="inline-flex items-center justify-center p-1.5 rounded-md bg-white/5 border border-white/10 text-stone-300 hover:text-white hover:bg-white/10 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                aria-label="자세 및 시점 초기화"
+                title="자세 및 시점 초기화"
+                className="inline-flex items-center justify-center p-1.5 rounded-md bg-slate-800/80 border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-700/80 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
 
-            {/* Orbit Speed Selector */}
             <div
               role="group"
-              aria-label="Drone Orbit Speed"
-              className="flex items-center gap-0.5 pr-2 border-r border-white/10"
+              aria-label="회전 속도"
+              className="flex items-center gap-0.5 pr-2 border-r border-slate-700/70"
             >
-              <span className="text-[11px] font-medium text-stone-400 mr-1 whitespace-nowrap shrink-0">
-                Speed
+              <span className="text-[11px] font-medium text-slate-400 mr-1 whitespace-nowrap shrink-0">
+                속도
               </span>
               {SPEED_OPTIONS.map((opt) => {
                 const active = Math.abs(speed - opt.value) < 0.05;
@@ -174,10 +170,10 @@ export default function ControlDock({
                     type="button"
                     onClick={() => onSelectSpeed(opt.value)}
                     aria-pressed={active}
-                    className={`px-1.5 py-1 rounded text-xs font-mono-tabular transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                    className={`px-1.5 py-1 rounded text-xs font-mono-tabular transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
                       active
-                        ? 'bg-cyan-500 text-stone-950 font-semibold'
-                        : 'text-stone-300 hover:text-white hover:bg-white/10'
+                        ? 'bg-sky-400 text-slate-950 font-semibold'
+                        : 'text-slate-300 hover:text-white hover:bg-slate-800'
                     }`}
                   >
                     {opt.label}
@@ -186,13 +182,12 @@ export default function ControlDock({
               })}
             </div>
 
-            {/* Camera Views */}
             <div
               role="group"
-              aria-label="Camera View Mode"
-              className="flex items-center gap-0.5 pr-2 border-r border-white/10"
+              aria-label="해부학적 시점"
+              className="flex items-center gap-0.5 pr-2 border-r border-slate-700/70"
             >
-              <Camera className="w-3.5 h-3.5 text-stone-400 mr-1 shrink-0" aria-hidden="true" />
+              <Camera className="w-3.5 h-3.5 text-slate-400 mr-1 shrink-0" aria-hidden="true" />
               {CAMERA_OPTIONS.map((opt) => {
                 const active = cameraMode === opt.value;
                 return (
@@ -201,10 +196,10 @@ export default function ControlDock({
                     type="button"
                     onClick={() => onSelectCameraMode(opt.value)}
                     aria-pressed={active}
-                    className={`px-1.5 sm:px-2 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                    className={`px-1.5 sm:px-2 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
                       active
-                        ? 'bg-stone-100 text-stone-950 font-semibold'
-                        : 'text-stone-300 hover:text-white hover:bg-white/10'
+                        ? 'bg-slate-100 text-slate-950 font-semibold'
+                        : 'text-slate-300 hover:text-white hover:bg-slate-800'
                     }`}
                   >
                     {opt.label}
@@ -213,25 +208,24 @@ export default function ControlDock({
               })}
             </div>
 
-            {/* Atmosphere Presets */}
             <div
               role="group"
-              aria-label="Atmosphere Preset"
-              className="flex items-center gap-0.5 pr-2 border-r border-white/10"
+              aria-label="임상 조명"
+              className="flex items-center gap-0.5 pr-2 border-r border-slate-700/70"
             >
-              <Sun className="w-3.5 h-3.5 text-amber-300/80 mr-1 shrink-0" aria-hidden="true" />
-              {ATMOSPHERE_OPTIONS.map((opt) => {
-                const active = atmosphere === opt.value;
+              <Sun className="w-3.5 h-3.5 text-slate-400 mr-1 shrink-0" aria-hidden="true" />
+              {LIGHTING_OPTIONS.map((opt) => {
+                const active = lighting === opt.value;
                 return (
                   <button
                     key={opt.value}
                     type="button"
-                    onClick={() => onSelectAtmosphere(opt.value)}
+                    onClick={() => onSelectLighting(opt.value)}
                     aria-pressed={active}
-                    className={`px-1.5 sm:px-2 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                    className={`px-1.5 sm:px-2 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
                       active
-                        ? 'bg-amber-400/25 text-amber-200 border border-amber-300/40 font-semibold'
-                        : 'text-stone-300 hover:text-white hover:bg-white/10 border border-transparent'
+                        ? 'bg-slate-700 text-white border border-slate-500 font-semibold'
+                        : 'text-slate-300 hover:text-white hover:bg-slate-800 border border-transparent'
                     }`}
                   >
                     {opt.label}
@@ -240,52 +234,51 @@ export default function ControlDock({
               })}
             </div>
 
-            {/* Custom Mech Armor Style Presets */}
             <div
               role="group"
-              aria-label="Mech Custom Style"
+              aria-label="해부학 레이어"
               className="flex items-center gap-0.5"
             >
-              <Sparkles className="w-3.5 h-3.5 text-cyan-300 mr-1 shrink-0" aria-hidden="true" />
-              {MECH_STYLE_LIST.map((st) => {
-                const active = mechStyle === st.id;
+              <Layers className="w-3.5 h-3.5 text-sky-300 mr-1 shrink-0" aria-hidden="true" />
+              {ANATOMY_LAYER_LIST.map((layer) => {
+                const active = anatomyLayer === layer.id;
                 const activeClass =
-                  st.id === 'stealth'
-                    ? 'bg-rose-500/30 text-rose-200 border border-rose-400/50 font-semibold'
-                    : st.id === 'sovereign'
-                      ? 'bg-amber-400/30 text-amber-100 border border-amber-300/60 font-semibold'
-                      : 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/50 font-semibold';
+                  layer.id === 'muscular'
+                    ? 'bg-rose-500/25 text-rose-100 border border-rose-400/50 font-semibold'
+                    : layer.id === 'skeletal'
+                      ? 'bg-slate-200/20 text-white border border-slate-300/60 font-semibold'
+                      : 'bg-sky-500/25 text-sky-100 border border-sky-400/50 font-semibold';
                 return (
                   <button
-                    key={st.id}
+                    key={layer.id}
                     type="button"
-                    onClick={() => onSelectMechStyle(st.id)}
+                    onClick={() => onSelectAnatomyLayer(layer.id)}
                     aria-pressed={active}
-                    className={`px-1.5 sm:px-2 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                    className={`px-1.5 sm:px-2 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
                       active
                         ? activeClass
-                        : 'text-stone-300 hover:text-white hover:bg-white/10 border border-transparent'
+                        : 'text-slate-300 hover:text-white hover:bg-slate-800 border border-transparent'
                     }`}
                   >
-                    {st.label}
+                    {layer.label}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Row 2: Compact Pilot Control Pad (Keyboard Shortcuts + Click/Hold Buttons) */}
+          {/* Row 2: Orthopedic / Kinesiology Articulation Controls */}
           <div
             role="group"
-            aria-label="Mech Pilot Keyboard Controls"
-            className="w-full pt-1 border-t border-white/10 flex flex-wrap lg:flex-nowrap items-center justify-center gap-1"
+            aria-label="인체 관절 및 보행 제어"
+            className="w-full pt-1 border-t border-slate-800 flex flex-wrap xl:flex-nowrap items-center justify-center gap-1"
           >
-            <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-medium text-cyan-300 mr-0.5 whitespace-nowrap shrink-0">
-              <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-medium text-sky-300 mr-0.5 whitespace-nowrap shrink-0">
+              <Activity className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{activeActionLabel}</span>
             </span>
 
-            {PILOT_CONTROLS.map((ctrl) => (
+            {KINESIOLOGY_CONTROLS.map((ctrl) => (
               <button
                 key={ctrl.action}
                 type="button"
@@ -294,9 +287,9 @@ export default function ControlDock({
                 onPointerLeave={() => onActionHold(ctrl.action, false)}
                 onPointerCancel={() => onActionHold(ctrl.action, false)}
                 aria-label={`${ctrl.label} (${ctrl.keyHint})`}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] sm:text-[11px] text-stone-200 hover:bg-cyan-500/20 hover:border-cyan-400/50 active:bg-cyan-500/35 transition-colors whitespace-nowrap shrink-0 select-none"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800/70 border border-slate-700/80 text-[10px] sm:text-[11px] text-slate-200 hover:bg-sky-500/20 hover:border-sky-400/50 active:bg-sky-500/35 transition-colors whitespace-nowrap shrink-0 select-none"
               >
-                <kbd className="px-1 py-px rounded bg-stone-900 border border-white/15 font-mono-tabular text-[9px] sm:text-[10px] text-cyan-300">
+                <kbd className="px-1 py-px rounded bg-slate-950 border border-slate-700 font-mono-tabular text-[9px] sm:text-[10px] text-sky-300">
                   {ctrl.keyHint}
                 </kbd>
                 <span>{ctrl.label}</span>
