@@ -90,16 +90,66 @@ function evalRingPoint(
   return [x, st.y, z];
 }
 
+export type LoftSculptFn = (
+  u: number,
+  v: number,
+  theta: number,
+  x: number,
+  y: number,
+  z: number,
+) => [number, number, number];
+
+export type VertexColorFn = (
+  x: number,
+  y: number,
+  z: number,
+  u?: number,
+  v?: number,
+) => [number, number, number];
+
+/**
+ * Ensures any BufferGeometry carries a valid RGB `color` attribute so materials
+ * with `vertexColors: true` can blend anatomical warmth and crevice shading seamlessly.
+ */
+export function applyVertexColors(
+  geo: THREE.BufferGeometry,
+  colorFn?: VertexColorFn,
+): THREE.BufferGeometry {
+  const pos = geo.getAttribute('position');
+  const uv = geo.getAttribute('uv');
+  if (!pos) return geo;
+
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    if (colorFn) {
+      const u = uv ? uv.getX(i) : 0.5;
+      const v = uv ? uv.getY(i) : 0.5;
+      const [r, g, b] = colorFn(pos.getX(i), pos.getY(i), pos.getZ(i), u, v);
+      colors[i * 3] = r;
+      colors[i * 3 + 1] = g;
+      colors[i * 3 + 2] = b;
+    } else {
+      colors[i * 3] = 1;
+      colors[i * 3 + 1] = 1;
+      colors[i * 3 + 2] = 1;
+    }
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
 /**
  * Generates a smooth, organically contoured closed anatomical loft (neck, torso, cranium,
- * thigh, calf, bicep, forearm, pelvis) using Catmull-Rom vertical interpolation and
- * asymmetric cross-sections with clean outward normals and UVs.
+ * thigh, calf, bicep, forearm, pelvis) using Catmull-Rom vertical interpolation,
+ * asymmetric cross-sections, and optional fine anatomical surface sculpting.
  */
 export function createAnatomicalLoftGeo(
   stations: ProfileStation[],
   radialSegments = 28,
   verticalSubdivisions = 20,
   capEnds = true,
+  sculptFn?: LoftSculptFn,
+  vertexColorFn?: VertexColorFn,
 ): THREE.BufferGeometry {
   const rows = sampleStations(stations, verticalSubdivisions);
   const rowCount = rows.length;
@@ -107,6 +157,7 @@ export function createAnatomicalLoftGeo(
 
   const positions: number[] = [];
   const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
 
   for (let r = 0; r < rowCount; r++) {
@@ -115,9 +166,18 @@ export function createAnatomicalLoftGeo(
     for (let c = 0; c <= cols; c++) {
       const u = c / cols;
       const theta = u * Math.PI * 2;
-      const [px, py, pz] = evalRingPoint(st, theta);
+      let [px, py, pz] = evalRingPoint(st, theta);
+      if (sculptFn) {
+        [px, py, pz] = sculptFn(u, v, theta, px, py, pz);
+      }
       positions.push(px, py, pz);
       uvs.push(u, v);
+      if (vertexColorFn) {
+        const [cr, cg, cb] = vertexColorFn(px, py, pz, u, v);
+        colors.push(cr, cg, cb);
+      } else {
+        colors.push(1, 1, 1);
+      }
     }
   }
 
@@ -141,6 +201,12 @@ export function createAnatomicalLoftGeo(
     const botCenterIdx = positions.length / 3;
     positions.push(bot.ox, bot.y, bot.oz);
     uvs.push(0.5, 0);
+    if (vertexColorFn) {
+      const [cr, cg, cb] = vertexColorFn(bot.ox, bot.y, bot.oz, 0.5, 0);
+      colors.push(cr, cg, cb);
+    } else {
+      colors.push(1, 1, 1);
+    }
     for (let c = 0; c < cols; c++) {
       indices.push(botCenterIdx, c + 1, c);
     }
@@ -151,6 +217,12 @@ export function createAnatomicalLoftGeo(
     const topRingStart = (rowCount - 1) * stride;
     positions.push(top.ox, top.y, top.oz);
     uvs.push(0.5, 1);
+    if (vertexColorFn) {
+      const [cr, cg, cb] = vertexColorFn(top.ox, top.y, top.oz, 0.5, 1);
+      colors.push(cr, cg, cb);
+    } else {
+      colors.push(1, 1, 1);
+    }
     for (let c = 0; c < cols; c++) {
       indices.push(topCenterIdx, topRingStart + c, topRingStart + c + 1);
     }
@@ -159,6 +231,7 @@ export function createAnatomicalLoftGeo(
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;

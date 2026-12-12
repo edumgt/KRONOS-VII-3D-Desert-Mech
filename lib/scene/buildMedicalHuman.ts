@@ -9,6 +9,8 @@ import {
 import { HUMAN_ANATOMY_PROPORTIONS } from './mechProportions';
 import {
   ProfileStation,
+  VertexColorFn,
+  applyVertexColors,
   createAnatomicalLoftGeo,
   createContouredArmorShellGeo,
   createTaperedMuscleGeo,
@@ -41,6 +43,7 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
   };
 
   const skinMeshes: THREE.Mesh[] = [];
+  const skinDetailMeshes: THREE.Mesh[] = [];
   const lipMeshes: THREE.Mesh[] = [];
   const hairMeshes: THREE.Mesh[] = [];
   const eyeMeshes: THREE.Mesh[] = [];
@@ -63,13 +66,28 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
     parent: THREE.Object3D,
     geo: THREE.BufferGeometry,
     mat: THREE.Material = mats.skin,
+    colorFn?: VertexColorFn,
   ) => {
+    if (mat === mats.skin && (!geo.getAttribute('color') || colorFn)) {
+      applyVertexColors(geo, colorFn);
+    }
     const m = makeMesh(geo, mat);
     parent.add(m);
     if (mat === mats.skin) skinMeshes.push(m);
     else if (mat === mats.skinLip) lipMeshes.push(m);
     else if (mat === mats.skinHair) hairMeshes.push(m);
     return m;
+  };
+
+  const gauss2 = (a: number, a0: number, sa: number, b: number, b0: number, sb: number) => {
+    const da = (a - a0) / sa;
+    const db = (b - b0) / sb;
+    return Math.exp(-(da * da + db * db));
+  };
+
+  const smoothStep = (e0: number, e1: number, x: number) => {
+    const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+    return t * t * (3 - 2 * t);
   };
 
   const makeBoneShaft = (
@@ -103,10 +121,38 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
     { y: -1.15, rx: 0.72, rz: 0.72, oz: 0.04, creaseX: 0.06, backBias: 1.08 },
     { y: -0.62, rx: 1.62, rz: 1.02, oz: 0.02, creaseX: 0.14, frontPower: 1.12, backBias: 1.24 },
     { y: 0.0, rx: 1.7, rz: 1.08, oz: 0.0, creaseX: 0.15, frontPower: 1.08, backBias: 1.22 },
-    { y: 0.68, rx: 1.54, rz: 1.0, oz: 0.02, creaseX: 0.12, frontPower: 1.05, backBias: 1.12 },
-    { y: 1.28, rx: 1.38, rz: 0.92, oz: 0.04, creaseX: 0.08, frontPower: 1.02, backBias: 1.04 },
+    { y: 0.46, rx: 1.5, rz: 0.98, oz: 0.02, creaseX: 0.12, frontPower: 1.05, backBias: 1.08 },
+    { y: 1.02, rx: 1.22, rz: 0.8, oz: 0.04, creaseX: 0.08, frontPower: 1.02, backBias: 1.0 },
   ];
-  addSkinMesh(pelvisGroup, track(createAnatomicalLoftGeo(pelvisStations, 32, 16)));
+  addSkinMesh(
+    pelvisGroup,
+    track(
+      createAnatomicalLoftGeo(
+        pelvisStations,
+        36,
+        20,
+        true,
+        (_u, _v, _theta, x, y, z) => {
+          // Iliac V-line anterior taper + posterior gluteal cleft
+          const groinCrease =
+            z > 0.15
+              ? smoothStep(-0.1, 0.7, y) *
+                (gauss2(Math.abs(x), 0.78, 0.32, y, -0.35, 0.42)) *
+                0.045
+              : 0;
+          const gluteCleft =
+            z < -0.2 ? Math.exp(-((x / 0.2) ** 2)) * smoothStep(-0.9, 0.4, y) * 0.12 : 0;
+          return [x, y, z - groinCrease + gluteCleft];
+        },
+        (x, y, z) => {
+          const groinAo =
+            (z > 0 ? gauss2(Math.abs(x), 0.68, 0.38, y, -0.58, 0.38) : 0) * 0.08 +
+            (y > 0.9 ? (y - 0.9) * 0.05 : 0);
+          return [1.0 - groinAo * 0.5, 0.97 - groinAo * 0.9, 0.96 - groinAo];
+        },
+      ),
+    ),
+  );
 
   // Muscle Layer: Deep pelvic substrate + contoured Gluteus Maximus/Medius shells + Sacral Fascia (zero spherical balls!)
   const pelvisDeepStations = pelvisStations.map((s) => ({
@@ -260,19 +306,22 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
     muscleGroups.push(thighMuscleGroup);
     skeletonGroups.push(thighBoneGroup);
 
-    // Skin Thigh + Smooth Hip Trochanter Blend Sphere (eliminates articulation seam)
+    // Skin Thigh + Smooth Hip Trochanter Blend (eliminates articulation seam)
     const thighStations: ProfileStation[] = [
-      { y: -4.48, rx: 0.52, rz: 0.56, ox: side * 0.02, oz: 0.1, creaseX: 0.04, frontPower: 1.1 },
-      { y: -3.2, rx: 0.76, rz: 0.82, ox: side * 0.03, oz: 0.1, creaseX: 0.06, frontPower: 1.12, backBias: 1.08 },
+      { y: -4.48, rx: 0.5, rz: 0.54, ox: side * 0.02, oz: 0.1, creaseX: 0.04, frontPower: 1.1 },
+      { y: -3.2, rx: 0.75, rz: 0.81, ox: side * 0.03, oz: 0.1, creaseX: 0.06, frontPower: 1.12, backBias: 1.08 },
       { y: -1.85, rx: 0.94, rz: 1.0, ox: side * 0.04, oz: 0.08, creaseX: 0.08, frontPower: 1.1, backBias: 1.12 },
       { y: -0.6, rx: 1.0, rz: 1.06, ox: -side * 0.06, oz: 0.02, creaseX: 0.06, backBias: 1.12 },
-      { y: 0.44, rx: 0.78, rz: 0.86, ox: -side * 0.22, oz: -0.02 },
+      { y: 0.44, rx: 0.76, rz: 0.84, ox: -side * 0.24, oz: -0.02 },
     ];
-    addSkinMesh(legGroup, track(createAnatomicalLoftGeo(thighStations, 28, 16)));
+    addSkinMesh(legGroup, track(createAnatomicalLoftGeo(thighStations, 32, 20)));
 
-    const hipBlend = makeMesh(track(new THREE.SphereGeometry(0.84, 16, 12)), mats.skin);
-    hipBlend.scale.set(0.95, 1.05, 1.05);
-    hipBlend.position.set(-side * 0.14, 0.08, 0);
+    const hipBlend = makeMesh(
+      applyVertexColors(track(new THREE.SphereGeometry(0.82, 16, 12))),
+      mats.skin,
+    );
+    hipBlend.scale.set(0.92, 1.02, 1.02);
+    hipBlend.position.set(-side * 0.16, 0.08, 0);
     legGroup.add(hipBlend);
     skinMeshes.push(hipBlend);
 
@@ -485,9 +534,15 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
     muscleGroups.push(shinMuscleGroup);
     skeletonGroups.push(shinBoneGroup);
 
-    // Seamless Knee Skin Cap (eliminates horizontal knee seam)
-    const kneeSkinCap = makeMesh(track(new THREE.SphereGeometry(0.58, 16, 12)), mats.skin);
-    kneeSkinCap.scale.set(0.98, 1.08, 1.04);
+    // Seamless Patellar Knee Cap (eliminates horizontal knee seam)
+    const kneeSkinCap = makeMesh(
+      applyVertexColors(track(new THREE.SphereGeometry(0.55, 18, 14)), (_x, y, z) => {
+        const blush = z > 0.1 ? Math.exp(-(y * y * 8)) * 0.06 : 0;
+        return [1.0, 0.98 - blush, 0.96 - blush * 1.1];
+      }),
+      mats.skin,
+    );
+    kneeSkinCap.scale.set(0.94, 1.12, 1.02);
     kneeSkinCap.position.set(0, 0.02, -0.02);
     kneePivot.add(kneeSkinCap);
     skinMeshes.push(kneeSkinCap);
@@ -495,13 +550,29 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
     // Skin Lower Leg + Malleolus + Arched Human Foot (sole flush at y = -4.75 => world y = 0.00)
     const soleY = -(P.shinLengthU + P.footHeightU);
     const calfStations: ProfileStation[] = [
-      { y: soleY + 0.65, rx: 0.36, rz: 0.42, ox: side * 0.02, oz: -0.12, frontPower: 1.15, backBias: 1.12 },
+      { y: soleY + 0.65, rx: 0.35, rz: 0.41, ox: side * 0.02, oz: -0.12, frontPower: 1.15, backBias: 1.12 },
       { y: soleY + 1.45, rx: 0.46, rz: 0.54, ox: side * 0.02, oz: -0.18, creaseX: 0.04, frontPower: 1.2, backBias: 1.2 },
       { y: soleY + 2.6, rx: 0.66, rz: 0.72, ox: side * 0.02, oz: -0.28, creaseX: 0.08, frontPower: 1.25, backBias: 1.38 },
       { y: soleY + 3.45, rx: 0.64, rz: 0.68, ox: side * 0.02, oz: -0.22, creaseX: 0.06, frontPower: 1.22, backBias: 1.26 },
-      { y: 0.24, rx: 0.5, rz: 0.54, ox: 0, oz: -0.04, frontPower: 1.15, backBias: 1.08 },
+      { y: 0.24, rx: 0.49, rz: 0.53, ox: 0, oz: -0.04, frontPower: 1.15, backBias: 1.08 },
     ];
-    addSkinMesh(kneePivot, track(createAnatomicalLoftGeo(calfStations, 26, 20)));
+    addSkinMesh(kneePivot, track(createAnatomicalLoftGeo(calfStations, 30, 22)));
+
+    // Medial & lateral ankle malleoli anatomical landmarks
+    for (const mSide of [-1, 1] as const) {
+      const malleolus = makeMesh(
+        applyVertexColors(track(new THREE.SphereGeometry(0.135, 10, 8))),
+        mats.skin,
+      );
+      malleolus.scale.set(0.75, 1.15, 0.95);
+      malleolus.position.set(
+        mSide * 0.31,
+        soleY + (mSide === -side ? 0.68 : 0.6),
+        -0.11,
+      );
+      kneePivot.add(malleolus);
+      skinMeshes.push(malleolus);
+    }
 
     const shinDeepCore = calfStations.map((s) => ({
       ...s,
@@ -519,9 +590,9 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
       { y: soleY + 0.62, rx: 0.38, rz: 0.58, ox: side * 0.02, oz: -0.06, frontPower: 1.08, backBias: 0.9 },
       { y: soleY + 0.84, rx: 0.34, rz: 0.42, ox: side * 0.02, oz: -0.14 },
     ];
-    addSkinMesh(kneePivot, track(createAnatomicalLoftGeo(footInstepStations, 22, 10)));
+    addSkinMesh(kneePivot, track(createAnatomicalLoftGeo(footInstepStations, 26, 12)));
 
-    // 5 Anatomical Human Toes (flush on y = soleY)
+    // 5 Anatomical Human Toes (flush on y = soleY, warm skin tip tint)
     const toeSpecs = [
       { xOff: -0.27, zPos: 1.36, len: 0.44, r: 0.11 }, // Hallux (big toe)
       { xOff: -0.09, zPos: 1.38, len: 0.42, r: 0.075 },
@@ -532,6 +603,10 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
     for (const toe of toeSpecs) {
       const toeGeo = track(new THREE.CapsuleGeometry(toe.r, toe.len, 6, 10));
       toeGeo.rotateX(Math.PI / 2);
+      applyVertexColors(toeGeo, (_x, _y, z) => {
+        const tipWarmth = z > 0.1 ? 0.05 : 0;
+        return [1.0, 0.96 - tipWarmth, 0.94 - tipWarmth * 1.1];
+      });
       const toeMesh = makeMesh(toeGeo, mats.skin);
       toeMesh.position.set(side * toe.xOff, soleY + toe.r + 0.01, toe.zPos);
       kneePivot.add(toeMesh);
@@ -765,18 +840,71 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
   muscleGroups.push(torsoMuscleGroup);
   skeletonGroups.push(torsoBoneGroup);
 
-  // Skin Torso: Natural balanced adult human trunk tapering cleanly into pelvis socket
+  // Skin Torso: High-resolution sculpted adult trunk (clavicles, jugular notch, pectorals, costal arch, navel, spine)
   const torsoStations: ProfileStation[] = [
-    { y: -0.72, rx: 1.26, rz: 0.86, oz: 0.04, creaseX: 0.06, frontPower: 1.02, backBias: 1.02 },
-    { y: 0.0, rx: 1.38, rz: 0.94, oz: 0.05, creaseX: 0.1, frontPower: 1.06, backBias: 1.0 },
+    { y: -0.55, rx: 1.22, rz: 0.82, oz: 0.04, creaseX: 0.05, frontPower: 1.02, backBias: 1.02 },
+    { y: 0.1, rx: 1.38, rz: 0.94, oz: 0.05, creaseX: 0.1, frontPower: 1.06, backBias: 1.0 },
     { y: 0.95, rx: 1.4, rz: 0.99, oz: 0.07, creaseX: 0.13, frontPower: 1.08, backBias: 0.98 },
     { y: 2.05, rx: 1.62, rz: 1.13, oz: 0.12, creaseX: 0.16, frontPower: 1.1, backBias: 0.96 },
     { y: 3.15, rx: 1.9, rz: 1.25, oz: 0.19, creaseX: 0.2, frontPower: 1.13, backBias: 0.95 },
-    { y: 3.95, rx: 1.98, rz: 1.22, oz: 0.15, creaseX: 0.18, frontPower: 1.08, backBias: 0.96 },
+    { y: 3.95, rx: 1.97, rz: 1.22, oz: 0.15, creaseX: 0.18, frontPower: 1.08, backBias: 0.96 },
     { y: 4.55, rx: 1.5, rz: 0.96, oz: 0.04, creaseX: 0.12, frontPower: 1.02, backBias: 0.98 },
-    { y: 4.92, rx: 0.7, rz: 0.64, oz: -0.04, creaseX: 0.06 },
+    { y: 4.92, rx: 0.72, rz: 0.65, oz: -0.04, creaseX: 0.06 },
   ];
-  addSkinMesh(ribBreathGroup, track(createAnatomicalLoftGeo(torsoStations, 34, 24)));
+  addSkinMesh(
+    ribBreathGroup,
+    track(
+      createAnatomicalLoftGeo(
+        torsoStations,
+        48,
+        36,
+        true,
+        (_u, _v, _theta, x, y, z) => {
+          let dz = 0;
+          const ax = Math.abs(x);
+          if (z > 0.22) {
+            // Suprasternal (jugular) fossa + bilateral clavicular collarbones
+            const jugularFossa = gauss2(x, 0, 0.22, y, 4.24, 0.18);
+            const clavY = 4.18 + ax * 0.08;
+            const clavicleRidge =
+              smoothStep(0.18, 0.45, ax) *
+              (1 - smoothStep(1.45, 1.85, ax)) *
+              Math.exp(-(((y - clavY) / 0.12) ** 2));
+            // Smooth pectoralis relief + soft inframammary lower crease
+            const pecMound =
+              (gauss2(ax, 0.88, 0.62, y, 3.45, 0.52)) * 0.092;
+            const infraCrease =
+              smoothStep(0.2, 0.55, ax) *
+              (1 - smoothStep(1.3, 1.65, ax)) *
+              Math.exp(-(((y - 2.84) / 0.14) ** 2)) *
+              0.036;
+            // Subtle linea semilunaris + umbilicus (navel) dimple
+            const navel = gauss2(x, 0, 0.085, y, 0.1, 0.085) * 0.068;
+            const absOutline = gauss2(ax, 0.52, 0.12, y, 1.35, 0.85) * 0.025;
+            dz += clavicleRidge * 0.072 + pecMound - jugularFossa * 0.085 - infraCrease - navel - absOutline;
+          } else if (z < -0.22) {
+            // Posterior spinal furrow, erector spinae ridges & scapulae
+            const spineGroove =
+              Math.exp(-((x / 0.16) ** 2)) * smoothStep(-0.4, 4.3, y) * 0.072;
+            const erectors =
+              gauss2(ax, 0.38, 0.2, y, 1.6, 1.8) * 0.05;
+            const scapula =
+              gauss2(ax, 0.96, 0.42, y, 3.35, 0.65) * 0.062;
+            dz += spineGroove - erectors - scapula;
+          }
+          return [x, y, z + dz];
+        },
+        (x, y, z) => {
+          const ax = Math.abs(x);
+          const navelAo = z > 0 ? gauss2(x, 0, 0.1, y, 0.1, 0.1) * 0.12 : 0;
+          const axillaAo = gauss2(ax, 1.75, 0.35, y, 3.1, 0.5) * 0.07;
+          const clavicleHighlight = z > 0.3 ? gauss2(ax, 0.9, 0.5, y, 4.24, 0.18) * 0.03 : 0;
+          const shade = 1 - navelAo - axillaAo + clavicleHighlight;
+          return [Math.min(1, shade), Math.min(1, shade * 0.97), Math.min(1, shade * 0.95)];
+        },
+      ),
+    ),
+  );
 
   // Deep muscular trunk core inside superficial Écorché muscles (prevents hollow gaps!)
   const torsoDeepCore = torsoStations.map((s) => ({
@@ -827,21 +955,21 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
   );
 
   for (const side of [-1, 1] as const) {
-    // Rectus Abdominis (3 sculpted flat muscular segments along anterior abdomen)
+    // Rectus Abdominis (3 flattened anatomical muscular bellies along anterior abdomen)
     for (let seg = 0; seg < 3; seg++) {
       const sy = 0.28 + seg * 0.72;
-      const zOff = 0.92 + seg * 0.11;
+      const zOff = 0.89 + seg * 0.11;
       const abBelly = makeMesh(
         track(
           createTaperedMuscleGeo(
             [
               [side * 0.34, sy - 0.25, zOff],
-              [side * 0.37, sy, zOff + 0.05],
+              [side * 0.37, sy, zOff + 0.045],
               [side * 0.35, sy + 0.25, zOff + 0.02],
             ],
-            0.15,
-            0.21,
-            0.15,
+            0.13,
+            0.185,
+            0.13,
             8,
             10,
           ),
@@ -1127,21 +1255,24 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
     muscleGroups.push(upperArmMuscleGroup);
     skeletonGroups.push(upperArmBoneGroup);
 
-    // Seamless Rounded Skin Deltoid Cap + Upper Arm (tucks smoothly inside shoulder slope with zero step!)
-    const shoulderSkinDome = makeMesh(track(new THREE.SphereGeometry(0.66, 16, 12)), mats.skin);
-    shoulderSkinDome.scale.set(0.95, 1.05, 1.02);
-    shoulderSkinDome.position.set(-side * 0.14, 0.06, 0);
+    // Seamless Sculpted Skin Deltoid Cap + Upper Arm (tucks smoothly inside shoulder slope)
+    const shoulderSkinDome = makeMesh(
+      applyVertexColors(track(new THREE.SphereGeometry(0.63, 18, 14))),
+      mats.skin,
+    );
+    shoulderSkinDome.scale.set(0.92, 1.0, 1.0);
+    shoulderSkinDome.position.set(-side * 0.18, 0.04, 0);
     armAssembly.add(shoulderSkinDome);
     skinMeshes.push(shoulderSkinDome);
 
     const upperArmStations: ProfileStation[] = [
-      { y: -P.upperArmLengthU - 0.1, rx: 0.42, rz: 0.44, oz: 0.02 },
+      { y: -P.upperArmLengthU - 0.1, rx: 0.4, rz: 0.42, oz: 0.02 },
       { y: -2.1, rx: 0.54, rz: 0.6, oz: 0.04, frontPower: 1.12, backBias: 1.1 },
       { y: -1.1, rx: 0.58, rz: 0.64, oz: 0.04, frontPower: 1.14, backBias: 1.1 },
-      { y: -0.25, rx: 0.66, rz: 0.72, ox: -side * 0.08, oz: 0.0 },
-      { y: 0.34, rx: 0.54, rz: 0.6, ox: -side * 0.28, oz: -0.02 },
+      { y: -0.25, rx: 0.65, rz: 0.71, ox: -side * 0.09, oz: 0.0 },
+      { y: 0.34, rx: 0.52, rz: 0.58, ox: -side * 0.28, oz: -0.02 },
     ];
-    addSkinMesh(armAssembly, track(createAnatomicalLoftGeo(upperArmStations, 24, 16)));
+    addSkinMesh(armAssembly, track(createAnatomicalLoftGeo(upperArmStations, 28, 18)));
 
     // Deep upper-arm muscle substrate
     const upperArmDeepCore = upperArmStations.map((s) => ({
@@ -1267,13 +1398,22 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
     skeletonGroups.push(forearmBoneGroup);
 
     // Seamless Elbow & Wrist Skin Blends + Forearm + Deep Muscle Substrate
-    const elbowSkinDome = makeMesh(track(new THREE.SphereGeometry(0.47, 14, 10)), mats.skin);
-    elbowSkinDome.scale.set(0.98, 1.06, 1.04);
+    const elbowSkinDome = makeMesh(
+      applyVertexColors(track(new THREE.SphereGeometry(0.44, 16, 12)), (_x, _y, z) => {
+        const olecranonWarm = z < -0.1 ? 0.05 : 0;
+        return [1.0, 0.98 - olecranonWarm, 0.96 - olecranonWarm];
+      }),
+      mats.skin,
+    );
+    elbowSkinDome.scale.set(0.94, 1.1, 1.02);
     elbowSkinDome.position.set(0, 0.02, 0);
     forearmGroup.add(elbowSkinDome);
     skinMeshes.push(elbowSkinDome);
 
-    const wristSkinDome = makeMesh(track(new THREE.SphereGeometry(0.32, 12, 10)), mats.skin);
+    const wristSkinDome = makeMesh(
+      applyVertexColors(track(new THREE.SphereGeometry(0.31, 12, 10))),
+      mats.skin,
+    );
     wristSkinDome.scale.set(1.04, 0.8, 0.8);
     wristSkinDome.position.set(0, -P.forearmLengthU, 0.04);
     forearmGroup.add(wristSkinDome);
@@ -1283,9 +1423,9 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
       { y: -P.forearmLengthU - 0.06, rx: 0.32, rz: 0.26, oz: 0.04 },
       { y: -1.8, rx: 0.41, rz: 0.39, oz: 0.05, backBias: 1.08 },
       { y: -0.75, rx: 0.51, rz: 0.53, ox: side * 0.02, oz: 0.06, frontPower: 1.1, backBias: 1.12 },
-      { y: 0.12, rx: 0.42, rz: 0.44, oz: 0.0 },
+      { y: 0.12, rx: 0.4, rz: 0.42, oz: 0.0 },
     ];
-    addSkinMesh(forearmGroup, track(createAnatomicalLoftGeo(forearmStations, 24, 16)));
+    addSkinMesh(forearmGroup, track(createAnatomicalLoftGeo(forearmStations, 28, 18)));
 
     const forearmDeepCore = forearmStations.map((s) => ({
       ...s,
@@ -1404,10 +1544,10 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
     forearmBoneGroup.add(carpals);
 
     const fingerSpecs = [
-      { xInner: -0.27, len1: 0.42, len2: 0.46, r: 0.072, curl1: 0.14, curl2: 0.26 }, // Index
-      { xInner: -0.09, len1: 0.47, len2: 0.52, r: 0.074, curl1: 0.18, curl2: 0.3 }, // Middle
-      { xInner: 0.1, len1: 0.43, len2: 0.46, r: 0.07, curl1: 0.22, curl2: 0.34 }, // Ring
-      { xInner: 0.28, len1: 0.34, len2: 0.36, r: 0.06, curl1: 0.26, curl2: 0.4 }, // Pinky
+      { xInner: -0.27, len1: 0.36, len2: 0.26, len3: 0.2, r: 0.07, curl1: 0.14, curl2: 0.22, curl3: 0.2 }, // Index
+      { xInner: -0.09, len1: 0.41, len2: 0.29, len3: 0.22, r: 0.072, curl1: 0.18, curl2: 0.26, curl3: 0.24 }, // Middle
+      { xInner: 0.1, len1: 0.37, len2: 0.26, len3: 0.2, r: 0.068, curl1: 0.22, curl2: 0.3, curl3: 0.28 }, // Ring
+      { xInner: 0.28, len1: 0.29, len2: 0.21, len3: 0.17, r: 0.058, curl1: 0.26, curl2: 0.34, curl3: 0.32 }, // Pinky
     ];
 
     for (const f of fingerSpecs) {
@@ -1426,16 +1566,14 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
         ),
       );
 
-      // Skin finger
+      // Articulated 3-phalanx skin finger
       const knuckle = new THREE.Group();
       knuckle.position.set(side * f.xInner, -P.forearmLengthU - 0.86, 0.08);
       knuckle.rotation.x = f.curl1;
       forearmGroup.add(knuckle);
 
-      const proxSkin = makeMesh(
-        track(new THREE.CapsuleGeometry(f.r, f.len1 * 0.72, 4, 8)),
-        mats.skin,
-      );
+      const proxSkinGeo = applyVertexColors(track(new THREE.CapsuleGeometry(f.r, f.len1 * 0.78, 4, 8)));
+      const proxSkin = makeMesh(proxSkinGeo, mats.skin);
       proxSkin.position.y = -f.len1 * 0.48;
       knuckle.add(proxSkin);
       skinMeshes.push(proxSkin);
@@ -1451,39 +1589,73 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
         6,
         6,
       );
-      knuckle.add(proxBone);
       const proxBoneGrp = new THREE.Group();
       proxBoneGrp.add(proxBone);
       knuckle.add(proxBoneGrp);
       skeletonGroups.push(proxBoneGrp);
 
-      const midJoint = new THREE.Group();
-      midJoint.position.y = -f.len1;
-      midJoint.rotation.x = f.curl2;
-      knuckle.add(midJoint);
+      const pipJoint = new THREE.Group();
+      pipJoint.position.y = -f.len1;
+      pipJoint.rotation.x = f.curl2;
+      knuckle.add(pipJoint);
 
-      const distSkin = makeMesh(
-        track(new THREE.CapsuleGeometry(f.r * 0.84, f.len2 * 0.7, 4, 8)),
-        mats.skin,
+      const midSkinGeo = applyVertexColors(
+        track(new THREE.CapsuleGeometry(f.r * 0.88, f.len2 * 0.76, 4, 8)),
       );
-      distSkin.position.y = -f.len2 * 0.48;
-      midJoint.add(distSkin);
+      const midSkin = makeMesh(midSkinGeo, mats.skin);
+      midSkin.position.y = -f.len2 * 0.48;
+      pipJoint.add(midSkin);
+      skinMeshes.push(midSkin);
+
+      const midBoneGrp = new THREE.Group();
+      midBoneGrp.add(
+        makeBoneShaft(
+          [
+            [0, 0, 0],
+            [0, -f.len2, 0],
+          ],
+          f.r * 0.52,
+          f.r * 0.4,
+          f.r * 0.45,
+          6,
+          6,
+        ),
+      );
+      pipJoint.add(midBoneGrp);
+      skeletonGroups.push(midBoneGrp);
+
+      const dipJoint = new THREE.Group();
+      dipJoint.position.y = -f.len2;
+      dipJoint.rotation.x = f.curl3;
+      pipJoint.add(dipJoint);
+
+      const distSkinGeo = applyVertexColors(
+        track(new THREE.CapsuleGeometry(f.r * 0.78, f.len3 * 0.65, 4, 8)),
+        (_x, y) => {
+          const tipWarm = y < -f.len3 * 0.2 ? 0.06 : 0;
+          return [1.0, 0.96 - tipWarm, 0.94 - tipWarm];
+        },
+      );
+      const distSkin = makeMesh(distSkinGeo, mats.skin);
+      distSkin.position.y = -f.len3 * 0.46;
+      dipJoint.add(distSkin);
       skinMeshes.push(distSkin);
 
-      const distBone = makeBoneShaft(
-        [
-          [0, 0, 0],
-          [0, -f.len2, 0],
-        ],
-        f.r * 0.5,
-        f.r * 0.36,
-        f.r * 0.38,
-        6,
-        6,
-      );
       const distBoneGrp = new THREE.Group();
-      distBoneGrp.add(distBone);
-      midJoint.add(distBoneGrp);
+      distBoneGrp.add(
+        makeBoneShaft(
+          [
+            [0, 0, 0],
+            [0, -f.len3, 0],
+          ],
+          f.r * 0.45,
+          f.r * 0.34,
+          f.r * 0.34,
+          6,
+          6,
+        ),
+      );
+      dipJoint.add(distBoneGrp);
       skeletonGroups.push(distBoneGrp);
     }
 
@@ -1495,7 +1667,10 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
     thumbBase.rotation.y = side * 0.38;
     forearmGroup.add(thumbBase);
 
-    const thumbSkin = makeMesh(track(new THREE.CapsuleGeometry(0.088, 0.52, 5, 8)), mats.skin);
+    const thumbSkin = makeMesh(
+      applyVertexColors(track(new THREE.CapsuleGeometry(0.088, 0.52, 5, 8))),
+      mats.skin,
+    );
     thumbSkin.position.y = -0.34;
     thumbBase.add(thumbSkin);
     skinMeshes.push(thumbSkin);
@@ -1538,12 +1713,20 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
   skeletonGroups.push(neckBoneGroup);
 
   const neckStations: ProfileStation[] = [
-    { y: -0.15, rx: 0.72, rz: 0.64, oz: -0.06, creaseX: 0.06 },
+    { y: -0.34, rx: 0.78, rz: 0.68, oz: -0.06, creaseX: 0.06 },
     { y: 0.55, rx: 0.58, rz: 0.58, oz: 0.0, creaseX: 0.04 },
     { y: 1.25, rx: 0.55, rz: 0.58, oz: 0.06 },
     { y: 1.75, rx: 0.54, rz: 0.58, oz: 0.1 },
   ];
-  addSkinMesh(neckGroup, track(createAnatomicalLoftGeo(neckStations, 24, 10)));
+  addSkinMesh(
+    neckGroup,
+    track(
+      createAnatomicalLoftGeo(neckStations, 30, 14, true, undefined, (_x, y, z) => {
+        const submentalShadow = y > 1.3 && z > 0.2 ? 0.08 : 0;
+        return [1 - submentalShadow * 0.4, 0.97 - submentalShadow * 0.8, 0.96 - submentalShadow];
+      }),
+    ),
+  );
 
   for (const side of [-1, 1] as const) {
     // Sternocleidomastoid muscle strap
@@ -1586,7 +1769,7 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
   muscleGroups.push(headMuscleGroup);
   skeletonGroups.push(headBoneGroup);
 
-  // Skin Cranium & Face
+  // High-Resolution Sculpted Cranium & Face (orbital sockets, brow ridge, cheekbones, nasal bridge, philtrum, jawline)
   const craniumStations: ProfileStation[] = [
     { y: -1.04, rx: 0.28, rz: 0.38, oz: 0.48, frontPower: 1.22, backBias: 0.82 }, // Chin
     { y: -0.66, rx: 0.56, rz: 0.72, oz: 0.28, frontPower: 1.15, backBias: 0.94 }, // Jaw / Lips
@@ -1596,50 +1779,119 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
     { y: 1.14, rx: 0.58, rz: 0.78, oz: -0.1, frontPower: 1.02, backBias: 1.04 },
     { y: 1.35, rx: 0.24, rz: 0.34, oz: -0.14 }, // Crown at world y = 17.80
   ];
-  addSkinMesh(headGroup, track(createAnatomicalLoftGeo(craniumStations, 34, 24)));
+  addSkinMesh(
+    headGroup,
+    track(
+      createAnatomicalLoftGeo(
+        craniumStations,
+        48,
+        36,
+        true,
+        (_u, _v, _theta, x, y, z) => {
+          if (z <= 0.2) return [x, y, z];
+          const ax = Math.abs(x);
+          // Deep recessed eye sockets so eyeballs sit realistically inside orbits
+          const eyeSocket = gauss2(ax, 0.27, 0.155, y, 0.15, 0.115) * 0.145;
+          // Brow ridge & glabella
+          const browRidge =
+            gauss2(ax, 0.25, 0.2, y, 0.36, 0.085) * 0.052 +
+            gauss2(x, 0, 0.12, y, 0.32, 0.1) * 0.036;
+          // Nasal bridge flowing seamlessly from glabella
+          const nasalBridge =
+            Math.exp(-((x / 0.082) ** 2)) * smoothStep(-0.24, 0.12, y) * (1 - smoothStep(0.2, 0.34, y)) * 0.085;
+          // Zygomatic cheekbones + buccal cheek hollow below
+          const cheekbone = gauss2(ax, 0.44, 0.18, y, -0.04, 0.13) * 0.065;
+          const cheekHollow = gauss2(ax, 0.44, 0.16, y, -0.38, 0.17) * 0.042;
+          // Perioral mouth mound, philtrum & mentolabial chin crease
+          const mouthMound = gauss2(x, 0, 0.23, y, -0.54, 0.15) * 0.045;
+          const philtrum = gauss2(x, 0, 0.04, y, -0.38, 0.075) * 0.024;
+          const chinCrease = gauss2(x, 0, 0.18, y, -0.74, 0.07) * 0.042;
+          const chinTip = gauss2(x, 0, 0.16, y, -0.9, 0.1) * 0.042;
+          const dx = Math.sign(x) * (gauss2(ax, 0.56, 0.16, y, -0.62, 0.18) * 0.04);
+          const dz =
+            browRidge +
+            nasalBridge +
+            cheekbone +
+            mouthMound +
+            chinTip -
+            eyeSocket -
+            cheekHollow -
+            philtrum -
+            chinCrease;
+          return [x + dx, y, z + dz];
+        },
+        (x, y, z) => {
+          const ax = Math.abs(x);
+          const socketAo = z > 0.35 ? gauss2(ax, 0.27, 0.16, y, 0.15, 0.12) * 0.14 : 0;
+          const chinShadow = y < -0.78 && z > 0.15 ? 0.08 : 0;
+          const cheekBlush = z > 0.35 ? gauss2(ax, 0.36, 0.22, y, -0.06, 0.18) * 0.07 : 0;
+          const noseBlush = z > 0.6 ? gauss2(x, 0, 0.11, y, -0.2, 0.12) * 0.065 : 0;
+          const r = Math.min(1, 1.0 - socketAo * 0.85 - chinShadow * 0.7 + cheekBlush * 0.02);
+          const g = Math.min(1, 0.96 - socketAo - chinShadow * 0.9 - cheekBlush * 0.75 - noseBlush * 0.7);
+          const b = Math.min(1, 0.94 - socketAo * 1.05 - chinShadow - cheekBlush * 0.85 - noseBlush * 0.8);
+          return [r, g, b];
+        },
+      ),
+    ),
+  );
 
-  // Soft anatomical human nose (slender bridge, defined tip & alar wings sitting cleanly on face)
+  // Sculpted Anatomical Nose (dorsum flowing from glabella, refined tip, alar wings & nostril recesses)
   addSkinMesh(
     headGroup,
     track(
       createTaperedMuscleGeo(
         [
-          [0, 0.28, 0.97],
-          [0, 0.02, 1.08],
-          [0, -0.22, 1.16],
-          [0, -0.32, 1.04],
+          [0, 0.26, 0.99],
+          [0, 0.02, 1.07],
+          [0, -0.2, 1.15],
+          [0, -0.3, 1.03],
         ],
-        0.055,
-        0.072,
-        0.068,
-        12,
+        0.044,
+        0.056,
+        0.054,
+        14,
         10,
       ),
     ),
+    mats.skin,
+    (_x, y) => {
+      const tipRosy = y < -0.14 ? 0.06 : 0;
+      return [1.0, 0.96 - tipRosy, 0.94 - tipRosy];
+    },
   );
+  const nostrilMat = new THREE.MeshBasicMaterial({ color: 0x2b1815 });
   for (const side of [-1, 1] as const) {
-    const ala = makeMesh(track(new THREE.SphereGeometry(0.062, 10, 8)), mats.skin);
-    ala.scale.set(0.82, 0.72, 1.0);
-    ala.position.set(side * 0.072, -0.26, 1.06);
+    const ala = makeMesh(
+      applyVertexColors(track(new THREE.SphereGeometry(0.056, 10, 8)), () => [1.0, 0.91, 0.89]),
+      mats.skin,
+    );
+    ala.scale.set(0.84, 0.72, 1.02);
+    ala.position.set(side * 0.068, -0.24, 1.05);
     headGroup.add(ala);
     skinMeshes.push(ala);
+
+    const nostril = makeMesh(track(new THREE.SphereGeometry(0.022, 8, 6)), nostrilMat, false, false);
+    nostril.scale.set(0.85, 0.55, 1.25);
+    nostril.position.set(side * 0.038, -0.285, 1.04);
+    headGroup.add(nostril);
+    skinDetailMeshes.push(nostril);
   }
 
-  // Natural sculpted human lips positioned cleanly on anterior jaw surface (z = 1.08..1.14)
+  // Sculpted Cupid's-Bow Human Lips + Delicate Oral Seam
   const upperLip = makeMesh(
     track(
       createTaperedMuscleGeo(
         [
-          [-0.24, -0.55, 0.96],
-          [-0.08, -0.5, 1.11],
-          [0, -0.52, 1.13],
-          [0.08, -0.5, 1.11],
-          [0.24, -0.55, 0.96],
+          [-0.22, -0.54, 0.96],
+          [-0.075, -0.495, 1.11],
+          [0, -0.515, 1.135],
+          [0.075, -0.495, 1.11],
+          [0.22, -0.54, 0.96],
         ],
-        0.02,
-        0.044,
-        0.02,
-        14,
+        0.016,
+        0.038,
+        0.016,
+        16,
         8,
       ),
     ),
@@ -1652,14 +1904,14 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
     track(
       createTaperedMuscleGeo(
         [
-          [-0.21, -0.58, 0.96],
-          [0, -0.61, 1.12],
-          [0.21, -0.58, 0.96],
+          [-0.19, -0.565, 0.96],
+          [0, -0.595, 1.125],
+          [0.19, -0.565, 0.96],
         ],
-        0.02,
-        0.05,
-        0.02,
-        12,
+        0.016,
+        0.044,
+        0.016,
+        14,
         8,
       ),
     ),
@@ -1668,108 +1920,201 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
   headGroup.add(lowerLip);
   lipMeshes.push(lowerLip);
 
-  // Realistic Anatomical Eyes (Sclera + Iris + Pupil + Eyelid Hoods + Natural Eyebrows + Ears)
+  const mouthSeamMat = new THREE.MeshBasicMaterial({ color: 0x562825 });
+  const mouthSeam = makeMesh(
+    track(
+      createTaperedMuscleGeo(
+        [
+          [-0.2, -0.548, 0.97],
+          [-0.07, -0.538, 1.12],
+          [0, -0.544, 1.138],
+          [0.07, -0.538, 1.12],
+          [0.2, -0.548, 0.97],
+        ],
+        0.004,
+        0.008,
+        0.004,
+        12,
+        6,
+      ),
+    ),
+    mouthSeamMat,
+    false,
+    false,
+  );
+  headGroup.add(mouthSeam);
+  skinDetailMeshes.push(mouthSeam);
+
+  // Realistic Anatomical Eyes Seated Inside Orbital Sockets (Sclera + Domed Radial Iris + Pupil + Eyelids + Lashes + Feathered Brows + Ears)
   for (const side of [-1, 1] as const) {
     const eyeGroup = new THREE.Group();
-    eyeGroup.position.set(side * 0.27, 0.16, 0.89);
-    eyeGroup.rotation.y = side * 0.18;
+    eyeGroup.position.set(side * 0.265, 0.15, 0.85);
+    eyeGroup.rotation.y = side * 0.17;
     headGroup.add(eyeGroup);
 
-    const sclera = makeMesh(track(new THREE.SphereGeometry(0.13, 14, 12)), mats.eyeSclera);
-    sclera.scale.set(1.08, 0.84, 0.85);
+    const sclera = makeMesh(track(new THREE.SphereGeometry(0.118, 16, 14)), mats.eyeSclera);
+    sclera.scale.set(1.06, 0.84, 0.86);
     eyeGroup.add(sclera);
     eyeMeshes.push(sclera);
 
-    const iris = makeMesh(track(new THREE.SphereGeometry(0.068, 12, 10)), mats.eyeIris);
-    iris.scale.set(1.0, 1.0, 0.42);
-    iris.position.z = 0.09;
+    // Front-facing iris dome with planar centered UVs so irisTex aligns dead-center on pupil
+    const irisGeo = track(new THREE.CircleGeometry(0.056, 22));
+    const irisPos = irisGeo.getAttribute('position');
+    const irisUv = irisGeo.getAttribute('uv');
+    for (let i = 0; i < irisPos.count; i++) {
+      const ix = irisPos.getX(i);
+      const iy = irisPos.getY(i);
+      const rNorm = Math.min(1, Math.hypot(ix, iy) / 0.056);
+      irisPos.setZ(i, (1 - rNorm * rNorm) * 0.016);
+      irisUv.setXY(i, 0.5 + ix / (2 * 0.056), 0.5 + iy / (2 * 0.056));
+    }
+    irisGeo.computeVertexNormals();
+    const iris = makeMesh(irisGeo, mats.eyeIris);
+    iris.position.z = 0.094;
     eyeGroup.add(iris);
     eyeMeshes.push(iris);
 
-    const pupil = makeMesh(track(new THREE.SphereGeometry(0.034, 10, 8)), mats.eyePupil);
-    pupil.scale.set(1.0, 1.0, 0.45);
-    pupil.position.z = 0.112;
+    const pupil = makeMesh(track(new THREE.SphereGeometry(0.025, 12, 10)), mats.eyePupil);
+    pupil.scale.set(1.0, 1.0, 0.42);
+    pupil.position.z = 0.106;
     eyeGroup.add(pupil);
     eyeMeshes.push(pupil);
 
-    // Soft anatomical upper & lower eyelids
+    // Sculpted upper & lower tarsal eyelids + dark lash rim
     addSkinMesh(
       eyeGroup,
       track(
         createTaperedMuscleGeo(
           [
-            [-0.14, 0.01, 0.05],
-            [0, 0.072, 0.135],
-            [0.14, 0.0, 0.04],
-          ],
-          0.022,
-          0.042,
-          0.022,
-          10,
-          8,
-        ),
-      ),
-    );
-    addSkinMesh(
-      eyeGroup,
-      track(
-        createTaperedMuscleGeo(
-          [
-            [-0.13, -0.02, 0.05],
-            [0, -0.064, 0.125],
-            [0.13, -0.02, 0.04],
+            [-0.125, 0.005, 0.045],
+            [0, 0.062, 0.12],
+            [0.125, -0.002, 0.038],
           ],
           0.018,
-          0.032,
+          0.036,
           0.018,
-          10,
-          8,
-        ),
-      ),
-    );
-
-    // Natural curved eyebrows
-    const brow = makeMesh(
-      track(
-        createTaperedMuscleGeo(
-          [
-            [side * 0.13, 0.36, 0.94],
-            [side * 0.3, 0.41, 0.91],
-            [side * 0.48, 0.35, 0.77],
-          ],
-          0.022,
-          0.028,
-          0.014,
-          10,
-          7,
-        ),
-      ),
-      mats.skinHair,
-    );
-    headGroup.add(brow);
-    hairMeshes.push(brow);
-
-    // Natural anatomical outer ear (auricle helix + lobe)
-    const ear = makeMesh(
-      track(
-        createTaperedMuscleGeo(
-          [
-            [side * 0.77, -0.18, -0.02],
-            [side * 0.84, 0.12, -0.1],
-            [side * 0.8, 0.28, 0.04],
-            [side * 0.76, 0.02, 0.08],
-          ],
-          0.06,
-          0.08,
-          0.05,
           12,
           8,
         ),
       ),
       mats.skin,
+      () => [0.97, 0.89, 0.87],
+    );
+    const upperLash = makeMesh(
+      track(
+        createTaperedMuscleGeo(
+          [
+            [-0.118, 0.008, 0.055],
+            [0, 0.044, 0.115],
+            [0.118, 0.002, 0.048],
+          ],
+          0.006,
+          0.011,
+          0.006,
+          10,
+          6,
+        ),
+      ),
+      mats.skinHair,
+      false,
+      false,
+    );
+    eyeGroup.add(upperLash);
+    eyeMeshes.push(upperLash);
+
+    addSkinMesh(
+      eyeGroup,
+      track(
+        createTaperedMuscleGeo(
+          [
+            [-0.118, -0.018, 0.045],
+            [0, -0.056, 0.11],
+            [0.118, -0.018, 0.038],
+          ],
+          0.014,
+          0.026,
+          0.014,
+          12,
+          8,
+        ),
+      ),
+      mats.skin,
+      () => [0.98, 0.9, 0.88],
+    );
+
+    // Feathered anatomical eyebrows (2 layered tapered arcs hugging brow ridge)
+    for (const [bOffY, bRad] of [
+      [0, 0.022],
+      [0.012, 0.015],
+    ] as const) {
+      const brow = makeMesh(
+        track(
+          createTaperedMuscleGeo(
+            [
+              [side * 0.12, 0.34 + bOffY, 0.97],
+              [side * 0.29, 0.39 + bOffY, 0.94],
+              [side * 0.47, 0.33 + bOffY * 0.5, 0.8],
+            ],
+            bRad * 0.9,
+            bRad,
+            bRad * 0.45,
+            12,
+            7,
+          ),
+        ),
+        mats.skinHair,
+      );
+      headGroup.add(brow);
+      hairMeshes.push(brow);
+    }
+
+    // Detailed Anatomical Outer Ear (Helix + Antihelix + Lobule)
+    const ear = makeMesh(
+      applyVertexColors(
+        track(
+          createTaperedMuscleGeo(
+            [
+              [side * 0.76, -0.22, -0.01],
+              [side * 0.85, 0.1, -0.11],
+              [side * 0.81, 0.28, 0.03],
+              [side * 0.76, 0.05, 0.07],
+            ],
+            0.058,
+            0.072,
+            0.044,
+            14,
+            8,
+          ),
+        ),
+        () => [1.0, 0.9, 0.88],
+      ),
+      mats.skin,
     );
     headGroup.add(ear);
     skinMeshes.push(ear);
+
+    const earInner = makeMesh(
+      applyVertexColors(
+        track(
+          createTaperedMuscleGeo(
+            [
+              [side * 0.75, -0.1, 0.0],
+              [side * 0.8, 0.11, -0.05],
+              [side * 0.76, 0.18, 0.04],
+            ],
+            0.032,
+            0.04,
+            0.028,
+            10,
+            6,
+          ),
+        ),
+        () => [0.94, 0.84, 0.82],
+      ),
+      mats.skin,
+    );
+    headGroup.add(earInner);
+    skinMeshes.push(earInner);
   }
 
   // Deep facial muscle substrate under Écorché facial straps
@@ -1945,6 +2290,9 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
       m.castShadow = !cfg.skinGhost;
       m.receiveShadow = !cfg.skinGhost;
     }
+    for (const m of skinDetailMeshes) {
+      m.visible = cfg.skinVisible && !cfg.skinGhost;
+    }
     for (const m of lipMeshes) {
       m.visible = cfg.skinVisible;
       m.material = lipMat;
@@ -2028,6 +2376,8 @@ export function buildMedicalHuman(mats: MedicalMaterialLibrary): MedicalHumanHan
     update,
     dispose: () => {
       orbitHollowMat.dispose();
+      nostrilMat.dispose();
+      mouthSeamMat.dispose();
       geometries.forEach((g) => g.dispose());
     },
   };

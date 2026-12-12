@@ -124,7 +124,7 @@ export function buildMedicalStudio(mats: MedicalMaterialLibrary): MedicalStudioH
       return;
     }
 
-    // Default 'clinical': Balanced 5200K daylight neutral medical gallery
+    // Default 'clinical': Balanced 5200K daylight neutral medical gallery with crisp facial & anatomical relief
     const bg = new THREE.Color(0x1b232e);
     scene.background = bg;
     scene.fog = new THREE.Fog(0x1b232e, 55, 130);
@@ -132,15 +132,15 @@ export function buildMedicalStudio(mats: MedicalMaterialLibrary): MedicalStudioH
     outerFloorMat.color.setHex(0x151c25);
 
     keyLight.color.setHex(0xfff5ea);
-    keyLight.intensity = 2.45;
-    keyLight.position.set(20, 26, 22);
+    keyLight.intensity = 2.62;
+    keyLight.position.set(20, 25, 22);
 
     hemiLight.color.setHex(0xdce8f5);
     hemiLight.groundColor.setHex(0x283444);
-    hemiLight.intensity = 0.82;
+    hemiLight.intensity = 0.72;
 
     rimLight.color.setHex(0xbbe0f7);
-    rimLight.intensity = 1.15;
+    rimLight.intensity = 1.28;
     rimLight.position.set(-22, 16, -20);
   };
 

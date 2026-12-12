@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
+  applyVertexColors,
   createAnatomicalLoftGeo,
   createContouredArmorShellGeo,
   createTaperedMuscleGeo,
@@ -79,4 +80,27 @@ test('createTaperedMuscleGeo generates smooth organic muscle strand along 3D cur
   );
   assertValidBufferGeometry(geo, 'taperedMuscle');
   geo.dispose();
+});
+
+test('sculptFn and applyVertexColors produce finite normals and calibrated vertex RGB attributes', () => {
+  const geo = createAnatomicalLoftGeo(
+    [
+      { y: -1, rx: 0.7, rz: 0.85 },
+      { y: 0, rx: 0.78, rz: 0.94 },
+      { y: 1, rx: 0.62, rz: 0.76 },
+    ],
+    24,
+    16,
+    true,
+    (_u, _v, _theta, x, y, z) => [x, y, z - Math.exp(-((x * x + y * y) * 6)) * 0.08],
+    (x, y) => [1.0, Math.abs(x) < 0.3 && y > 0 ? 0.92 : 0.96, 0.94],
+  );
+  assertValidBufferGeometry(geo, 'sculptedLoft');
+  const col = geo.getAttribute('color');
+  assert.ok(col && col.count === geo.getAttribute('position').count);
+  geo.dispose();
+
+  const box = applyVertexColors(new THREE.BoxGeometry(1, 1, 1));
+  assert.ok(box.getAttribute('color') && box.getAttribute('color').count === 24);
+  box.dispose();
 });
